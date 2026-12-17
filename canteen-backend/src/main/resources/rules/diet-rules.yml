@@ -1,0 +1,36 @@
+# 膳食规则：由 RuleEngineService 读取，可在不重启业务逻辑的情况下调整阈值
+defaults:
+  minKcal: 350
+  maxKcal: 800
+  maxCost: 30.00
+  forbiddenIngredients: ""
+  needConfirm: false
+tags:
+  NORMAL:
+    minKcal: 400
+    maxKcal: 800
+    maxCost: 30.00
+  HYPERTENSION:
+    minKcal: 400
+    maxKcal: 700
+    forbiddenIngredients: "高盐,腌制"
+    maxCost: 28.00
+    needConfirm: true
+  DIABETES:
+    minKcal: 400
+    maxKcal: 650
+    forbiddenIngredients: "高糖,精制碳水"
+    maxCost: 28.00
+    needConfirm: true
+  ELDERLY:
+    minKcal: 350
+    maxKcal: 650
+    forbiddenIngredients: "坚硬,辛辣"
+    maxCost: 25.00
+    needConfirm: true
+  SPECIAL:
+    minKcal: 450
+    maxKcal: 800
+    forbiddenIngredients: "海鲜,花生"
+    maxCost: 35.00
+    needConfirm: true
