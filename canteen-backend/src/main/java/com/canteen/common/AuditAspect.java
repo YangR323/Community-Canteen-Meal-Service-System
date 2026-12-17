@@ -21,12 +21,12 @@ public class AuditAspect {
 
     private final AuditLogMapper auditLogMapper;
 
-    @Before("execution(* com.canteen.service.*(..)) && (execution(* com.canteen.service.OrderService.*(..)) || execution(* com.canteen.service.DietPlanService.*(..)) || execution(* com.canteen.service.BaseDataService.delete*(..)) || execution(* com.canteen.service.BaseDataService.update*(..)))")
+    @Before("execution(* com.canteen.service.OrderService.*(..)) || execution(* com.canteen.service.DietPlanService.*(..)) || execution(* com.canteen.service.BaseDataService.delete*(..)) || execution(* com.canteen.service.BaseDataService.save*(..))")
     public void before(JoinPoint jp) {
         write(jp, true, null);
     }
 
-    @AfterThrowing(pointcut = "execution(* com.canteen.service.*(..))", throwing = "e")
+    @AfterThrowing(pointcut = "execution(* com.canteen.service..*(..))", throwing = "e")
     public void afterThrowing(JoinPoint jp, Throwable e) {
         write(jp, false, e.getMessage());
     }

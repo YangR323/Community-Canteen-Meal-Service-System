@@ -20,7 +20,9 @@ import java.time.LocalDate;
 import java.time.temporal.IsoFields;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
@@ -64,41 +66,89 @@ public class DietPlanService {
         try {
             return CompletableFuture.supplyAsync(() -> search(resident, tag, dishes, limit), dietExecutor).get();
         } catch (Exception e) {
-            throw new BizException(500, "并行配餐求解失败：" + e.getMessage());
+            Throwable cause = e.getCause() == null ? e : e.getCause();
+            if (cause instanceof BizException biz) {
+                throw biz;
+            }
+            throw new BizException(500, "并行配餐求解失败：" + cause.getMessage());
         }
     }
 
     private List<Integer> search(Resident resident, HealthTag tag, List<Dish> dishes, int limit) {
-        List<Dish> candidates = dishes.stream()
+        Map<Long, BigDecimal> kcalMap = new HashMap<>();
+        ruleEngine.nutritionMap().forEach((id, n) ->
+                kcalMap.put(id, n.getKcal() == null ? BigDecimal.ZERO : n.getKcal()));
+
+        List<Dish> safe = dishes.stream()
+                .filter(d -> tag == null || !forbidden(d, tag.getForbiddenIngredients()))
+                .filter(d -> resident == null || !forbidden(d, resident.getTabooFoods()))
+                .filter(d -> kcalMap.containsKey(d.getId()))
                 .sorted(Comparator.comparing(Dish::getUnitCost))
-                .limit(14)
                 .collect(Collectors.toList());
+
+        BigDecimal minKcal = tag == null || tag.getMinKcal() == null ? new BigDecimal("350") : tag.getMinKcal();
+        BigDecimal maxKcal = tag == null || tag.getMaxKcal() == null ? new BigDecimal("800") : tag.getMaxKcal();
+        BigDecimal maxCost = new BigDecimal("30");
+        if (tag != null && tag.getMaxCost() != null) {
+            maxCost = maxCost.min(tag.getMaxCost());
+        }
+        if (resident != null && resident.getDailyBudget() != null) {
+            maxCost = maxCost.min(resident.getDailyBudget());
+        }
+
         List<Integer> best = null;
-        BigDecimal bestCost = new BigDecimal("999999");
-        int n = candidates.size();
+        BigDecimal bestKcal = null;
+        BigDecimal bestCost = null;
+        int n = safe.size();
         for (int mask = 1; mask < (1 << n); mask++) {
             List<Dish> group = new ArrayList<>();
+            BigDecimal kcal = BigDecimal.ZERO;
+            BigDecimal cost = BigDecimal.ZERO;
             for (int i = 0; i < n; i++) {
                 if ((mask & (1 << i)) != 0) {
-                    group.add(candidates.get(i));
+                    Dish d = safe.get(i);
+                    group.add(d);
+                    kcal = kcal.add(kcalMap.getOrDefault(d.getId(), BigDecimal.ZERO));
+                    cost = cost.add(d.getUnitCost() == null ? BigDecimal.ZERO : d.getUnitCost());
                 }
             }
-            if (group.size() > limit) {
+            if (group.size() > limit || kcal.compareTo(minKcal) < 0 || kcal.compareTo(maxKcal) > 0
+                    || cost.compareTo(maxCost) > 0) {
                 continue;
             }
-            if (!"OK".equals(ruleEngine.check(resident, tag, group))) {
-                continue;
-            }
-            BigDecimal cost = ruleEngine.totalCost(group);
-            if (cost.compareTo(bestCost) < 0) {
-                bestCost = cost;
+            if (best == null || cost.compareTo(bestCost) < 0
+                    || (cost.compareTo(bestCost) == 0 && kcal.compareTo(bestKcal) > 0)) {
                 best = group.stream().map(d -> d.getId().intValue()).collect(Collectors.toList());
+                bestKcal = kcal;
+                bestCost = cost;
             }
         }
         if (best == null) {
             throw new BizException(400, "没有满足热量、忌口与预算约束的配餐组合");
         }
         return best;
+    }
+
+    private boolean forbidden(Dish dish, String forbidden) {
+        if (forbidden == null || forbidden.isBlank()) {
+            return false;
+        }
+        for (String word : forbidden.split("[,，、]")) {
+            String w = word.trim();
+            if (w.isEmpty()) {
+                continue;
+            }
+            if (dish.getTabooTags() != null && dish.getTabooTags().contains(w)) {
+                return true;
+            }
+            if (dish.getIngredients() != null && dish.getIngredients().contains(w)) {
+                return true;
+            }
+            if (dish.getDishName() != null && dish.getDishName().contains(w)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public Recipe generate(Long tagId, LocalDate date, String mealType, List<Integer> dishIds) {
