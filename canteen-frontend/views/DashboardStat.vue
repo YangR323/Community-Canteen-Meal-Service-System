@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="card">
     <h3>统计看板与仿真</h3>
     <div class="row">
@@ -19,6 +19,7 @@
       <input v-model="status" placeholder="状态过滤（如 CREATED）" />
       <input v-model="orgName" placeholder="组织/社区" />
       <input v-model="category" placeholder="菜品分类" />
+      <label class="inline-field">计划订餐量（份）<input v-model="plannedQuantity" type="number" min="0" placeholder="如 1000" style="width:100px" /></label>
       <button @click="load">查询统计</button>
       <button class="plain" @click="simulate">备餐仿真</button>
       <button class="plain" @click="exportXlsx">导出Excel</button>
@@ -120,10 +121,10 @@ function changePage(delta: number) {
 
 async function simulate() {
   error.value = ''
+  if (plannedQuantity.value !== null && plannedQuantity.value !== '' as any && Number(plannedQuantity.value) < 0) { error.value = '计划订餐量不能为负数'; return }
   try {
-    const planned = Number(prompt('请输入计划订餐量（份）', '1000') || 0)
     const res: any = await request.get('/api/stats/simulation', {
-      params: { mealDate: mealDate.value, mealType: mealType.value || 'LUNCH', plannedQuantity: planned || undefined }
+      params: { mealDate: mealDate.value, mealType: mealType.value || 'LUNCH', plannedQuantity: plannedQuantity.value || undefined }
     })
     sim.value = res.data
   } catch (e: any) {
@@ -166,6 +167,8 @@ onMounted(load)
 <style>
 @media print {
   .topbar, button { display: none !important; }
+.inline-field { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #555; }
   .card { box-shadow: none !important; border: none !important; }
 }
 </style>
+

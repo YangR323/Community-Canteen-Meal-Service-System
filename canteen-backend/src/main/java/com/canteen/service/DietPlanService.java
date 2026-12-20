@@ -27,6 +27,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ForkJoinPool;
 import java.util.stream.Collectors;
 
@@ -92,6 +93,11 @@ public class DietPlanService {
 
     /** 并行求解并生成新食谱（保存为待确认）。 */
     public Recipe generate(Long tagId, LocalDate mealDate) {
+        return generate(tagId, mealDate, null, null);
+    }
+
+    /** 并行求解并生成新食谱（保存为待确认）；dishIds 非空时直接采用指定菜品，mealType 为空默认午餐。 */
+    public Recipe generate(Long tagId, LocalDate mealDate, String mealType, List<Long> dishIds) {
         HealthTag tag = healthTagMapper.selectById(tagId);
         if (tag == null) {
             throw new BizException(404, "健康标签不存在");
@@ -100,21 +106,27 @@ public class DietPlanService {
             throw new BizException(400, "健康标签已停用，无法生成配餐");
         }
         LocalDate date = mealDate != null ? mealDate : LocalDate.now();
-        SolveResult[] holder = new SolveResult[1];
-        forkJoinPool.submit(() -> holder[0] = solve(tag)).join();
-        SolveResult result = holder[0];
-        if (result == null || result.best == null) {
-            throw new BizException(400, "无法生成满足规则约束的食谱：" + (result == null ? "求解失败" : result.reason));
+        List<Dish> chosen;
+        if (dishIds != null && !dishIds.isEmpty()) {
+            chosen = resolveChosenDishes(dishIds);
+        } else {
+            SolveResult[] holder = new SolveResult[1];
+            forkJoinPool.submit(() -> holder[0] = solve(tag)).join();
+            SolveResult result = holder[0];
+            if (result == null || result.best == null) {
+                throw new BizException(400, "无法生成满足规则约束的食谱：" + (result == null ? "求解失败" : result.reason));
+            }
+            chosen = result.best;
         }
-        List<Dish> chosen = result.best;
         BigDecimal totalKcal = ruleEngine.totalKcal(chosen);
         BigDecimal totalCost = ruleEngine.totalCost(chosen);
+        String mt = normalizeMealType(mealType);
 
         Recipe recipe = new Recipe();
         recipe.setRecipeName(tag.getTagName() + "周食谱-" + date);
         recipe.setWeekNo(date.getYear() + "-W" + String.format("%02d", date.get(WeekFields.ISO.weekOfWeekBasedYear())));
         recipe.setMealDate(date);
-        recipe.setMealType("LUNCH");
+        recipe.setMealType(mt);
         recipe.setTargetTagId(tagId);
         recipe.setDishIds(chosen.stream().map(d -> String.valueOf(d.getId())).collect(Collectors.joining(",")));
         recipe.setTotalKcal(totalKcal);
@@ -123,6 +135,39 @@ public class DietPlanService {
         recipeMapper.insert(recipe);
         log.info("食谱生成成功 recipeId={} tagId={} status={} kcal={} cost={}", recipe.getId(), tagId, recipe.getStatus(), totalKcal, totalCost);
         return recipe;
+    }
+
+    private String normalizeMealType(String mealType) {
+        if (mealType == null || mealType.isBlank()) {
+            return "LUNCH";
+        }
+        String mt = mealType.trim().toUpperCase();
+        if (!List.of("BREAKFAST", "LUNCH", "DINNER").contains(mt)) {
+            throw new BizException(400, "餐次不合法：" + mealType);
+        }
+        return mt;
+    }
+
+    private List<Dish> resolveChosenDishes(List<Long> dishIds) {
+        List<Dish> chosen = new ArrayList<>();
+        Set<Long> seen = new java.util.LinkedHashSet<>();
+        for (Long id : dishIds) {
+            if (id == null || !seen.add(id)) {
+                continue;
+            }
+            Dish dish = dishMapper.selectById(id);
+            if (dish == null) {
+                throw new BizException(404, "菜品不存在：" + id);
+            }
+            if (dish.getStatus() == null || dish.getStatus() != 1) {
+                throw new BizException(400, "菜品已停用：" + dish.getDishName());
+            }
+            chosen.add(dish);
+        }
+        if (chosen.isEmpty()) {
+            throw new BizException(400, "请至少选择一个菜品");
+        }
+        return chosen;
     }
 
     public List<Recipe> allRecipes() {
@@ -248,6 +293,13 @@ public class DietPlanService {
     /** 修改食谱：已发布/已完成不允许修改；修改后重新求解并回到 WAIT_CONFIRM，清空旧确认。 */
     @Transactional
     public Recipe update(Long id, LocalDate mealDate, String opinion, String operatorName) {
+        return update(id, mealDate, opinion, operatorName, null, null, null);
+    }
+
+    /** 修改食谱（可指定名称、餐次与菜品组合）；未传菜品时按原逻辑重新求解。 */
+    @Transactional
+    public Recipe update(Long id, LocalDate mealDate, String opinion, String operatorName,
+                         String recipeName, String mealType, List<Long> dishIds) {
         Recipe recipe = getRecipe(id);
         String before = recipe.getStatus();
         if ("PUBLISHED".equals(before)) {
@@ -261,19 +313,27 @@ public class DietPlanService {
         if (tag == null) {
             throw new BizException(404, "健康标签不存在");
         }
-        SolveResult[] holder = new SolveResult[1];
-        forkJoinPool.submit(() -> holder[0] = solve(tag)).join();
-        SolveResult result = holder[0];
-        if (result == null || result.best == null) {
-            throw new BizException(400, "无法生成满足规则约束的食谱：" + (result == null ? "求解失败" : result.reason));
+        List<Dish> chosen;
+        if (dishIds != null && !dishIds.isEmpty()) {
+            chosen = resolveChosenDishes(dishIds);
+        } else {
+            SolveResult[] holder = new SolveResult[1];
+            forkJoinPool.submit(() -> holder[0] = solve(tag)).join();
+            SolveResult result = holder[0];
+            if (result == null || result.best == null) {
+                throw new BizException(400, "无法生成满足规则约束的食谱：" + (result == null ? "求解失败" : result.reason));
+            }
+            chosen = result.best;
         }
-        List<Dish> chosen = result.best;
         String oldDishes = recipe.getDishIds();
         BigDecimal oldKcal = recipe.getTotalKcal();
         BigDecimal oldCost = recipe.getTotalCost();
         recipe.setMealDate(date);
-        recipe.setRecipeName(tag.getTagName() + "周食谱-" + date);
+        recipe.setRecipeName(recipeName != null && !recipeName.isBlank() ? recipeName.trim() : tag.getTagName() + "周食谱-" + date);
         recipe.setWeekNo(date.getYear() + "-W" + String.format("%02d", date.get(WeekFields.ISO.weekOfWeekBasedYear())));
+        if (mealType != null && !mealType.isBlank()) {
+            recipe.setMealType(normalizeMealType(mealType));
+        }
         recipe.setDishIds(chosen.stream().map(d -> String.valueOf(d.getId())).collect(Collectors.joining(",")));
         recipe.setTotalKcal(ruleEngine.totalKcal(chosen));
         recipe.setTotalCost(ruleEngine.totalCost(chosen));

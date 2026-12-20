@@ -2,35 +2,72 @@
   <div class="card">
     <h3>订餐与厨房</h3>
     <div class="row">
-      <input v-model="form.residentId" placeholder="居民ID" />
-      <input v-model="form.recipeId" placeholder="食谱ID" />
+      <select v-model="form.residentId">
+        <option v-for="r in residents" :key="r.id" :value="r.id">{{ r.name }}（{{ r.phone }}）</option>
+      </select>
+      <select v-model="form.recipeId">
+        <option v-for="r in recipes" :key="r.id" :value="r.id">{{ r.recipeName }}（{{ r.totalCost }}元）</option>
+      </select>
       <input v-model="form.mealDate" type="date" />
       <select v-model="form.mealType">
         <option value="BREAKFAST">早餐</option>
         <option value="LUNCH">午餐</option>
         <option value="DINNER">晚餐</option>
       </select>
+      <input v-model="form.quantity" type="number" min="1" placeholder="份数" style="width:80px" />
       <input v-model="form.deliveryAddress" placeholder="配送地址" />
       <button @click="create">提交订餐</button>
       <button class="plain" @click="load">刷新</button>
     </div>
     <p v-if="error" class="error">{{ error }}</p>
+    <p v-if="message" class="message">{{ message }}</p>
     <table>
       <thead>
-        <tr><th>订单号</th><th>居民ID</th><th>食谱ID</th><th>日期</th><th>餐次</th><th>份数</th><th>金额</th><th>状态</th><th>操作</th></tr>
+        <tr><th>订单号</th><th>居民</th><th>食谱</th><th>日期</th><th>餐次</th><th>份数</th><th>金额</th><th>配送地址</th><th>状态</th><th>操作</th></tr>
       </thead>
       <tbody>
-        <tr v-for="o in orders" :key="o.id">
-          <td>{{ o.orderNo }}</td><td>{{ o.residentId }}</td><td>{{ o.recipeId }}</td><td>{{ o.mealDate }}</td>
-          <td>{{ o.mealType }}</td><td>{{ o.quantity }}</td><td>{{ o.amount }}</td><td>{{ o.status }}</td>
-          <td>
-            <button class="plain" v-if="o.status === 'CREATED' && canAdvance" @click="advance(o.id, 'PREPARING')">开始备餐</button>
-            <button class="plain" v-if="o.status === 'PREPARING' && canAdvance" @click="advance(o.id, 'DELIVERING')">开始配送</button>
-            <button class="plain" v-if="o.status === 'DELIVERING' && canAdvance" @click="advance(o.id, 'COMPLETED')">送达完成</button>
-            <button class="plain" v-if="o.status === 'CREATED' && canEdit" @click="editOrder(o)">修改</button>
-            <button class="plain" v-if="o.status === 'CREATED' || o.status === 'PREPARING'" @click="cancel(o.id)">取消</button>
-          </td>
-        </tr>
+        <template v-for="o in orders" :key="o.id">
+          <tr>
+            <td>{{ o.orderNo }}</td><td>{{ residentName(o.residentId) }}</td><td>{{ recipeName(o.recipeId) }}</td><td>{{ o.mealDate }}</td>
+            <td>{{ mealTypeName(o.mealType) }}</td><td>{{ o.quantity }}</td><td>{{ o.amount }}</td><td>{{ o.deliveryAddress }}</td>
+            <td><span :class="['badge', o.status]">{{ statusName(o.status) }}</span></td>
+            <td>
+              <button class="plain" v-if="o.status === 'CREATED' && canAdvance" @click="advance(o.id, 'PREPARING')">开始备餐</button>
+              <button class="plain" v-if="o.status === 'PREPARING' && canAdvance" @click="advance(o.id, 'DELIVERING')">开始配送</button>
+              <button class="plain" v-if="o.status === 'DELIVERING' && canAdvance" @click="advance(o.id, 'COMPLETED')">送达完成</button>
+              <button class="plain" v-if="o.status === 'CREATED' && canEdit" @click="startEdit(o)">修改</button>
+              <button class="plain" v-if="(o.status === 'CREATED' || o.status === 'PREPARING')" @click="startCancel(o)">取消</button>
+            </td>
+          </tr>
+          <tr v-if="editingId === o.id">
+            <td colspan="10" class="edit-cell">
+              <div class="row">
+                <label class="field">食谱
+                  <select v-model="editForm.recipeId">
+                    <option v-for="r in recipes" :key="r.id" :value="r.id">{{ r.recipeName }}（{{ r.totalCost }}元）</option>
+                  </select>
+                </label>
+                <label class="field">份数<input v-model="editForm.quantity" type="number" min="1" /></label>
+                <label class="field">配送地址<input v-model="editForm.deliveryAddress" style="width:240px" /></label>
+                <button @click="saveOrder(o)">保存</button>
+                <button class="plain" @click="closeInline">取消</button>
+              </div>
+              <p v-if="formError" class="error">{{ formError }}</p>
+            </td>
+          </tr>
+          <tr v-if="cancelTarget && cancelTarget.id === o.id">
+            <td colspan="10" class="edit-cell">
+              <div class="row">
+                <span>取消原因：</span>
+                <input v-model="cancelReason" placeholder="取消原因" style="min-width:300px" />
+                <button @click="submitCancel">确定取消</button>
+                <button class="plain" @click="closeInline">返回</button>
+                <span v-if="formError" class="error">{{ formError }}</span>
+              </div>
+            </td>
+          </tr>
+        </template>
+        <tr v-if="!orders.length"><td colspan="10" class="empty">暂无订单</td></tr>
       </tbody>
     </table>
   </div>
@@ -41,13 +78,21 @@ import { onMounted, reactive, ref } from 'vue'
 import request from '../src/api/request'
 
 const orders = ref<any[]>([])
+const residents = ref<any[]>([])
+const recipes = ref<any[]>([])
 const error = ref('')
+const message = ref('')
+const formError = ref('')
+const editingId = ref<number | null>(null)
+const cancelTarget = ref<any>(null)
+const cancelReason = ref('')
+const editForm = reactive({ recipeId: 1, quantity: 1, deliveryAddress: '' })
 const role = localStorage.getItem('role') || ''
 const canAdvance = role === 'KITCHEN' || role === 'ADMIN'
 const canEdit = role === 'RESIDENT' || role === 'ADMIN'
 const form = reactive({
-  residentId: 1,
-  recipeId: 1,
+  residentId: 0,
+  recipeId: 0,
   mealDate: new Date().toISOString().slice(0, 10),
   mealType: 'LUNCH',
   quantity: 1,
@@ -55,11 +100,41 @@ const form = reactive({
   idempotentKey: ''
 })
 
+function statusName(s: string) {
+  return ({ CREATED: '已创建', PREPARING: '备餐中', DELIVERING: '配送中', COMPLETED: '已完成', CANCELED: '已取消' } as Record<string, string>)[s] || s
+}
+function mealTypeName(s: string) {
+  return ({ BREAKFAST: '早餐', LUNCH: '午餐', DINNER: '晚餐' } as Record<string, string>)[s] || s
+}
+function residentName(id: number) {
+  const r = residents.value.find((x) => x.id === id)
+  return r ? r.name : `#${id}`
+}
+function recipeName(id: number) {
+  const r = recipes.value.find((x) => x.id === id)
+  return r ? r.recipeName : `#${id}`
+}
+
+async function loadDict() {
+  try {
+    const [res, rec]: any[] = await Promise.all([
+      request.get('/api/base/residents', { params: { status: 1 } }),
+      request.get('/api/recipe')
+    ])
+    residents.value = res.data?.list || []
+    recipes.value = rec.data || []
+  } catch (e: any) {
+    error.value = e.message
+  }
+}
+
 async function load() {
   error.value = ''
   try {
     const res: any = await request.get('/api/order')
     orders.value = res.data || []
+    if (!form.residentId && residents.value.length) form.residentId = residents.value[0].id
+    if (!form.recipeId && recipes.value.length) form.recipeId = recipes.value[0].id
   } catch (e: any) {
     error.value = e.message
   }
@@ -67,12 +142,18 @@ async function load() {
 
 async function create() {
   error.value = ''
+  message.value = ''
+  if (!form.residentId) { error.value = '请选择居民'; return }
+  if (!form.recipeId) { error.value = '请选择食谱'; return }
+  if (!form.quantity || Number(form.quantity) < 1) { error.value = '份数必须大于0'; return }
   if (!form.idempotentKey) {
     form.idempotentKey = `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   }
   try {
-    await request.post('/api/order', { ...form, residentId: Number(form.residentId), recipeId: Number(form.recipeId) })
+    await request.post('/api/order', { ...form, residentId: Number(form.residentId), recipeId: Number(form.recipeId), quantity: Number(form.quantity) })
     form.idempotentKey = ''
+    message.value = '订餐提交成功'
+    await loadDict()
     await load()
   } catch (e: any) {
     error.value = e.message
@@ -88,28 +169,75 @@ async function advance(id: number, status: string) {
   }
 }
 
-async function editOrder(o: any) {
+function closeInline() {
+  editingId.value = null
+  cancelTarget.value = null
+  formError.value = ''
+}
+
+function startEdit(o: any) {
+  message.value = ''
   error.value = ''
-  const rid = window.prompt('食谱ID', String(o.recipeId)) || ''
-  if (!rid) return
-  const qty = Number(window.prompt('份数', String(o.quantity)) || 0)
-  const addr = window.prompt('配送地址', o.deliveryAddress || '') || ''
+  cancelTarget.value = null
+  formError.value = ''
+  editingId.value = o.id
+  editForm.recipeId = o.recipeId
+  editForm.quantity = o.quantity
+  editForm.deliveryAddress = o.deliveryAddress || ''
+}
+
+async function saveOrder(o: any) {
+  formError.value = ''
+  message.value = ''
+  if (!editForm.recipeId) { formError.value = '请选择食谱'; return }
+  if (!editForm.quantity || Number(editForm.quantity) < 1) { formError.value = '份数必须大于0'; return }
   try {
-    await request.put(`/api/order/${o.id}`, { recipeId: Number(rid), quantity: qty, deliveryAddress: addr })
+    await request.put(`/api/order/${o.id}`, { recipeId: Number(editForm.recipeId), quantity: Number(editForm.quantity), deliveryAddress: editForm.deliveryAddress })
+    message.value = '订单修改成功'
+    closeInline()
     await load()
   } catch (e: any) {
-    error.value = e.message
+    formError.value = e.message
   }
 }
 
-async function cancel(id: number) {
+function startCancel(o: any) {
+  editingId.value = null
+  cancelTarget.value = o
+  cancelReason.value = '用户取消'
+  formError.value = ''
+}
+
+async function submitCancel() {
+  message.value = ''
+  if (!cancelTarget.value) return
+  if (!cancelReason.value.trim()) { formError.value = '请填写取消原因'; return }
   try {
-    await request.post(`/api/order/${id}/cancel`, { reason: '用户取消' })
+    await request.post(`/api/order/${cancelTarget.value.id}/cancel`, { reason: cancelReason.value.trim() })
+    message.value = '订单已取消'
+    closeInline()
     await load()
   } catch (e: any) {
-    error.value = e.message
+    formError.value = e.message
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await loadDict()
+  await load()
+})
 </script>
+
+<style scoped>
+.badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; background: #eef2f6; color: #555; }
+.badge.CREATED { background: #fdf2e3; color: #b9770e; }
+.badge.PREPARING { background: #e8f4fd; color: #1f6fb2; }
+.badge.DELIVERING { background: #eef3fb; color: #1f4e79; }
+.badge.COMPLETED { background: #e8f6ee; color: #1e8449; }
+.badge.CANCELED { background: #fbe9e7; color: #c0392b; }
+.message { color: #1e8449; font-size: 13px; }
+.empty { text-align: center; color: #999; padding: 20px; }
+.edit-cell { background: #f7fafd; padding: 12px 16px; }
+.field { display: flex; flex-direction: column; font-size: 12px; color: #555; gap: 4px; }
+.field input, .field select { padding: 6px 8px; border: 1px solid #ccd4dd; border-radius: 4px; font-size: 13px; }
+</style>

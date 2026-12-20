@@ -9,6 +9,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -27,10 +28,23 @@ public class DietRecipeController {
     }
 
     @PostMapping("/generate")
-    public R<Recipe> generate(@RequestBody Map<String, Object> body) {
+    public R<Recipe> generate(@RequestBody(required = false) Map<String, Object> body) {
+        if (body == null) {
+            body = new java.util.HashMap<>();
+        }
         Long tagId = body.get("tagId") == null ? null : ((Number) body.get("tagId")).longValue();
         LocalDate date = body.get("date") == null ? null : LocalDate.parse(String.valueOf(body.get("date")));
-        return R.ok(service.generate(tagId, date));
+        String mealType = body.get("mealType") == null ? null : String.valueOf(body.get("mealType"));
+        List<Long> dishIds = new ArrayList<>();
+        Object rawDishIds = body.get("dishIds");
+        if (rawDishIds instanceof List<?> list) {
+            for (Object o : list) {
+                if (o != null) {
+                    dishIds.add(((Number) o).longValue());
+                }
+            }
+        }
+        return R.ok(service.generate(tagId, date, mealType, dishIds));
     }
 
     @PostMapping("/solve")
@@ -48,8 +62,19 @@ public class DietRecipeController {
     public R<Recipe> update(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body,
                             HttpServletRequest request) {
         LocalDate date = body == null || body.get("date") == null ? null : LocalDate.parse(String.valueOf(body.get("date")));
+        LocalDate mealDate = body == null || body.get("mealDate") == null ? null : LocalDate.parse(String.valueOf(body.get("mealDate")));
         String opinion = body == null || body.get("opinion") == null ? null : String.valueOf(body.get("opinion"));
-        return R.ok(service.update(id, date, opinion, currentUser(request)));
+        String recipeName = body == null || body.get("recipeName") == null ? null : String.valueOf(body.get("recipeName"));
+        String mealType = body == null || body.get("mealType") == null ? null : String.valueOf(body.get("mealType"));
+        List<Long> dishIds = new ArrayList<>();
+        if (body != null && body.get("dishIds") instanceof List<?> list) {
+            for (Object o : list) {
+                if (o != null) {
+                    dishIds.add(((Number) o).longValue());
+                }
+            }
+        }
+        return R.ok(service.update(id, date != null ? date : mealDate, opinion, currentUser(request), recipeName, mealType, dishIds));
     }
 
     @PostMapping("/{id}/confirm")
