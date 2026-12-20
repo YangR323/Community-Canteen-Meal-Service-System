@@ -122,29 +122,37 @@ public class OrderService {
         if (old != null) {
             throw new BizException(409, "同一居民同一餐次只能订一份，已存在订单：" + old.getOrderNo());
         }
-        Order order = new Order();
-        order.setOrderNo("ORD" + mealDate.format(DateTimeFormatter.BASIC_ISO_DATE)
-                + String.format("%04d", (System.currentTimeMillis() % 100000) * 10 + ThreadLocalRandom.current().nextInt(10)));
-        order.setResidentId(req.getResidentId());
-        order.setRecipeId(req.getRecipeId());
-        order.setMealDate(mealDate);
-        order.setMealType(mealType);
-        order.setQuantity(req.getQuantity());
-        BigDecimal amount = recipe.getTotalCost() == null
-                ? BigDecimal.ZERO
-                : recipe.getTotalCost().multiply(BigDecimal.valueOf(req.getQuantity()));
-        order.setAmount(amount);
-        order.setStatus("CREATED");
-        order.setDeliveryAddress(req.getDeliveryAddress() == null ? "" : req.getDeliveryAddress());
-        order.setIdempotentKey(req.getIdempotentKey() == null ? "" : req.getIdempotentKey());
-        order.setVersion(0);
-        try {
-            orderMapper.insert(order);
-        } catch (org.springframework.dao.DuplicateKeyException dup) {
-            throw new BizException(409, "同一居民同一餐次只能订一份或存在重复提交：" + dup.getMessage());
+        Order order = null;
+        for (int attemptNO = 0; attemptNO < 5; attemptNO++) {
+            order = new Order();
+            order.setOrderNo("ORD" + mealDate.format(DateTimeFormatter.BASIC_ISO_DATE)
+                    + String.format("%04d", (System.currentTimeMillis() % 100000) * 10 + ThreadLocalRandom.current().nextInt(10)));
+            order.setResidentId(req.getResidentId());
+            order.setRecipeId(req.getRecipeId());
+            order.setMealDate(mealDate);
+            order.setMealType(mealType);
+            order.setQuantity(req.getQuantity());
+            BigDecimal amount = recipe.getTotalCost() == null
+                    ? BigDecimal.ZERO
+                    : recipe.getTotalCost().multiply(BigDecimal.valueOf(req.getQuantity()));
+            order.setAmount(amount);
+            order.setStatus("CREATED");
+            order.setDeliveryAddress(req.getDeliveryAddress() == null ? "" : req.getDeliveryAddress());
+            order.setIdempotentKey(req.getIdempotentKey() == null ? "" : req.getIdempotentKey());
+            order.setVersion(0);
+            try {
+                orderMapper.insert(order);
+                break;
+            } catch (org.springframework.dao.DuplicateKeyException dup) {
+                if (attemptNO >= 4) {
+                    throw new BizException(409, "同一居民同一餐次只能订一份或存在重复提交：" + dup.getMessage());
+                }
+                // 撞号重试前清掉可能已分配的自增主键
+                order.setId(null);
+            }
         }
         PendingAuditContext.record(order.getId(), "Create", "", "CREATED", "", "system",
-                "订单创建：" + order.getOrderNo() + "；居民=" + order.getResidentId() + "；数量=" + order.getQuantity() + "；金额=" + amount);
+                "订单创建：" + order.getOrderNo() + "；居民=" + order.getResidentId() + "；数量=" + order.getQuantity() + "；金额=" + order.getAmount());
         if (kitchenProducer != null) {
             kitchenProducer.publishMeal(order);
         }
