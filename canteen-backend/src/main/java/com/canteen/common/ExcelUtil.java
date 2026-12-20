@@ -35,12 +35,24 @@ public final class ExcelUtil {
 
     /** 读取 Excel 首个工作表，回调参数为「表头名 -> 单元格值」映射。 */
     public static void read(InputStream in, BiConsumer<Map<Integer, String>, Map<Integer, String>> onRow) {
+        read(in, 1, onRow);
+    }
+
+    /** 读取 Excel 首个工作表，指定表头行号（1 起），回调参数为「表头名 -> 单元格值」映射。 */
+    public static void read(InputStream in, int headRowNumber, BiConsumer<Map<Integer, String>, Map<Integer, String>> onRow) {
         EasyExcel.read(in, new AnalysisEventListener<Map<Integer, String>>() {
             private Map<Integer, String> head;
 
             @Override
             public void invokeHeadMap(Map<Integer, String> headMap, AnalysisContext context) {
-                this.head = headMap;
+                // 跳过空列：把表头映射为非空列的“列号 -> 列名”，避免表头中间有空列时错位
+                Map<Integer, String> compact = new java.util.LinkedHashMap<>();
+                for (Map.Entry<Integer, String> e : headMap.entrySet()) {
+                    if (e.getValue() != null && !e.getValue().isBlank()) {
+                        compact.put(e.getKey(), e.getValue());
+                    }
+                }
+                this.head = compact;
             }
 
             @Override
@@ -51,6 +63,6 @@ public final class ExcelUtil {
             @Override
             public void doAfterAllAnalysed(AnalysisContext context) {
             }
-        }).sheet().headRowNumber(1).doRead();
+        }).sheet().headRowNumber(headRowNumber).doRead();
     }
 }

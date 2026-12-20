@@ -107,6 +107,22 @@ public class BaseDataService {
         }
     }
 
+    public boolean phoneExists(String phone) {
+        return residentMapper.selectCount(new LambdaQueryWrapper<Resident>().eq(Resident::getPhone, phone)) > 0;
+    }
+
+    public boolean tagCodeExists(String tagCode) {
+        return healthTagMapper.selectCount(new LambdaQueryWrapper<HealthTag>().eq(HealthTag::getTagCode, tagCode)) > 0;
+    }
+
+    public boolean dishNameExists(String dishName) {
+        return dishMapper.selectCount(new LambdaQueryWrapper<Dish>().eq(Dish::getDishName, dishName)) > 0;
+    }
+
+    public boolean dishIdExists(Long dishId) {
+        return dishMapper.selectById(dishId) != null;
+    }
+
     // ---------------- 健康标签 ----------------
 
     public PageVO<HealthTag> pageTags(String keyword, Integer status, Integer page, Integer size) {

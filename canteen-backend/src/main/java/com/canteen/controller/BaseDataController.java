@@ -7,8 +7,10 @@ import com.canteen.entity.HealthTag;
 import com.canteen.entity.Nutrition;
 import com.canteen.entity.Resident;
 import com.canteen.service.BaseDataService;
+import com.canteen.service.BaseImportService;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -23,6 +25,7 @@ import java.util.Map;
 public class BaseDataController {
 
     private final BaseDataService service;
+    private final BaseImportService importService;
 
     // ---------- 居民 ----------
 
@@ -40,12 +43,6 @@ public class BaseDataController {
     @PostMapping("/residents")
     public R<Resident> saveResident(@RequestBody Resident resident) {
         return R.ok(service.saveResident(resident));
-    }
-
-    @PostMapping("/residents/batch")
-    public R<Void> batchResidents(@RequestBody List<Resident> residents) {
-        service.batchResidents(residents);
-        return R.ok();
     }
 
     @PostMapping("/residents/import")
@@ -136,5 +133,41 @@ public class BaseDataController {
     @PostMapping("/nutrition")
     public R<Nutrition> saveNutrition(@RequestBody Nutrition nutrition) {
         return R.ok(service.saveNutrition(nutrition));
+    }
+
+    // ---------- 批量导入（文本 / Excel） ----------
+
+    /** 导入预览：只解析与校验，不写入数据库。text 与 file 二选一。 */
+    @PostMapping("/import/preview")
+    public R<Map<String, Object>> importPreview(@RequestParam("type") String type,
+                                                @RequestParam(value = "text", required = false) String text,
+                                                @RequestParam(value = "file", required = false) MultipartFile file) {
+        return R.ok(importService.preview(type, text, file));
+    }
+
+    /** 执行导入：全量校验通过后在一个事务内写入；任一行失败则整批不写入并返回失败明细。 */
+    @PostMapping("/import/commit")
+    public R<Map<String, Object>> importCommit(@RequestParam("type") String type,
+                                               @RequestParam(value = "text", required = false) String text,
+                                               @RequestParam(value = "file", required = false) MultipartFile file) {
+        return R.ok(importService.commit(type, text, file));
+    }
+
+    /** 下载某类数据的导入模板（含示例行）。 */
+    @GetMapping("/import/template")
+    public void importTemplate(@RequestParam("type") String type, HttpServletResponse response) throws Exception {
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setCharacterEncoding("UTF-8");
+        String[] names = {"resident", "tag", "dish", "nutrition"};
+        String[] labels = {"居民", "健康标签", "菜品", "营养成分"};
+        String label = "居民";
+        for (int i = 0; i < names.length; i++) {
+            if (names[i].equalsIgnoreCase(type)) {
+                label = labels[i];
+            }
+        }
+        String name = URLEncoder.encode(label + "导入模板.xlsx", StandardCharsets.UTF_8).replace("+", "%20");
+        response.setHeader("Content-Disposition", "attachment;filename*=UTF-8''" + name);
+        importService.writeTemplate(type, response.getOutputStream());
     }
 }
