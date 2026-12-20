@@ -2,7 +2,6 @@
   <div class="login-wrap">
     <div class="card login-card">
       <h2>社区食堂营养配餐系统</h2>
-      <p class="hint">测试账号：admin / nutrition / kitchen / resident，密码均为 123456</p>
       <div class="row">
         <label>账号</label>
         <input v-model="username" placeholder="请输入账号" />
@@ -21,6 +20,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import request from '../src/api/request'
+import { saveSession } from '../src/auth'
 
 const router = useRouter()
 const username = ref('')
@@ -35,12 +35,8 @@ async function login() {
       password: password.value
     })
     const data = res.data
-    localStorage.setItem('token', data.token)
-    localStorage.setItem('username', data.username)
-    localStorage.setItem('role', data.role)
-    localStorage.setItem('roleName', data.roleName)
-    const next = data.role === 'ADMIN' || data.role === 'NUTRITIONIST' ? '/base' : '/recipe'
-    router.push(next)
+    const user = saveSession(data)
+    router.replace(user.home)
   } catch (e: any) {
     error.value = e.message
   }

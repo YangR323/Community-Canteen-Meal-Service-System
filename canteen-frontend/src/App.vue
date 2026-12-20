@@ -3,14 +3,10 @@
     <header v-if="!isLogin" class="topbar">
       <div class="brand">社区食堂营养配餐系统</div>
       <nav>
-        <RouterLink to="/base">基础数据</RouterLink>
-        <RouterLink to="/recipe">周食谱</RouterLink>
-        <RouterLink to="/order">订餐厨房</RouterLink>
-        <RouterLink to="/stats">统计看板</RouterLink>
-        <RouterLink to="/audit">审计管理</RouterLink>
+        <RouterLink v-for="item in visibleNav" :key="item.path" :to="item.path">{{ item.label }}</RouterLink>
       </nav>
       <div class="user">
-        <span>{{ username }}（{{ role }}）</span>
+        <span v-if="auth.user">{{ auth.user.realName || auth.user.username }}（{{ auth.user.roleName }}）</span>
         <button @click="logout">退出</button>
       </div>
     </header>
@@ -21,28 +17,29 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { auth, clearSession, fetchMe, has } from './auth'
 
 const route = useRoute()
 const router = useRouter()
 const isLogin = computed(() => route.path === '/login')
-const routerRole = localStorage.getItem('role') || ''
-function visible(key: string): boolean {
-  const map: Record<string, string[]> = {
-    base: ['ADMIN', 'NUTRITIONIST', 'RESIDENT', 'KITCHEN'],
-    recipe: ['ADMIN', 'NUTRITIONIST', 'RESIDENT', 'KITCHEN'],
-    order: ['ADMIN', 'KITCHEN', 'RESIDENT', 'NUTRITIONIST'],
-    stats: ['ADMIN', 'KITCHEN'],
-    audit: ['ADMIN']
-  }
-  return (map[key] || []).includes(routerRole)
-}
-const username = computed(() => localStorage.getItem('username') || '')
-const role = computed(() => localStorage.getItem('roleName') || localStorage.getItem('role') || '')
+const nav = [
+  { path: '/base', label: '基础数据', permission: 'page:base' },
+  { path: '/recipe', label: '周食谱', permission: 'page:recipe:view' },
+  { path: '/order', label: '订餐厨房', permission: 'page:order' },
+  { path: '/stats', label: '统计看板', permission: 'page:stats' },
+  { path: '/audit', label: '审计管理', permission: 'page:audit' }
+]
+const visibleNav = computed(() => nav.filter(item => has(item.permission)))
 
 function logout() {
-  localStorage.clear()
+  clearSession()
   router.push('/login')
 }
+
+void fetchMe().catch(() => {
+  clearSession()
+  router.replace('/login')
+})
 </script>
 
 <style>

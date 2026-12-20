@@ -1,13 +1,14 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { auth, clearSession, fetchMe } from '../auth'
 
 const routes = [
   { path: '/', redirect: '/login' },
   { path: '/login', component: () => import('../../views/Login.vue'), meta: { public: true } },
-  { path: '/base', component: () => import('../../views/BaseData.vue'), meta: { roles: ['ADMIN', 'NUTRITIONIST', 'RESIDENT', 'KITCHEN'] } },
-  { path: '/recipe', component: () => import('../../views/DietRecipe.vue'), meta: { roles: ['ADMIN', 'NUTRITIONIST', 'RESIDENT', 'KITCHEN'] } },
-  { path: '/order', component: () => import('../../views/OrderMeal.vue'), meta: { roles: ['ADMIN', 'KITCHEN', 'RESIDENT', 'NUTRITIONIST'] } },
-  { path: '/stats', component: () => import('../../views/DashboardStat.vue'), meta: { roles: ['ADMIN', 'KITCHEN'] } },
-  { path: '/audit', component: () => import('../../views/AuditManage.vue'), meta: { roles: ['ADMIN'] } }
+  { path: '/base', component: () => import('../../views/BaseData.vue'), meta: { permission: 'page:base' } },
+  { path: '/recipe', component: () => import('../../views/DietRecipe.vue'), meta: { permission: 'page:recipe:view' } },
+  { path: '/order', component: () => import('../../views/OrderMeal.vue'), meta: { permission: 'page:order' } },
+  { path: '/stats', component: () => import('../../views/DashboardStat.vue'), meta: { permission: 'page:stats' } },
+  { path: '/audit', component: () => import('../../views/AuditManage.vue'), meta: { permission: 'page:audit' } }
 ]
 
 const router = createRouter({
@@ -15,18 +16,30 @@ const router = createRouter({
   routes
 })
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   if (to.meta.public) {
+    if (to.path === '/login' && localStorage.getItem('token')) {
+      try {
+        const user = await fetchMe()
+        return user.home
+      } catch {
+        clearSession()
+      }
+    }
     return true
   }
-  const token = localStorage.getItem('token')
-  if (!token) {
+  if (!localStorage.getItem('token')) {
     return '/login'
   }
-  const role = localStorage.getItem('role') || ''
-  const roles = to.meta.roles as string[] | undefined
-  if (roles && !roles.includes(role)) {
-    return '/recipe'
+  try {
+    const user = auth.ready && auth.user ? auth.user : await fetchMe()
+    const need = to.meta.permission as string | undefined
+    if (need && !user.permissions.includes(need)) {
+      return user.home === '/' + to.path.split('/')[1] ? '/login' : user.home
+    }
+  } catch {
+    clearSession()
+    return '/login'
   }
   return true
 })

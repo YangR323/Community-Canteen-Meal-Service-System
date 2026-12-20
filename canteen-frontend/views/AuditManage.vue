@@ -11,7 +11,7 @@
       </select>
       <input v-model="keyword" placeholder="关键字（动作/业务ID/意见）" />
       <button @click="load">查询审计</button>
-      <button class="plain" @click="retry">重试失败任务</button>
+      <button class="plain" v-if="canRetry" @click="retry">重试失败任务</button>
       <span v-if="retryResult !== null">已重试 {{ retryResult }} 条</span>
     </div>
     <p v-if="error" class="error">{{ error }}</p>
@@ -34,6 +34,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import request from '../src/api/request'
+import { can } from '../src/auth'
 
 const moduleName = ref('')
 const operator = ref('')
@@ -42,6 +43,7 @@ const keyword = ref('')
 const logs = ref<any[]>([])
 const error = ref('')
 const retryResult = ref<number | null>(null)
+const canRetry = can('audit:retry')
 
 async function load() {
   error.value = ''

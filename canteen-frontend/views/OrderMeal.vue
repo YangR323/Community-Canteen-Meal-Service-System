@@ -2,22 +2,24 @@
   <div class="card">
     <h3>订餐与厨房</h3>
     <div class="row">
-      <select v-model="form.residentId">
+      <button class="plain" @click="load">刷新</button>
+      <template v-if="canCreate">
+        <select v-model="form.residentId" aria-label="居民">
         <option v-for="r in residents" :key="r.id" :value="r.id">{{ r.name }}（{{ r.phone }}）</option>
-      </select>
-      <select v-model="form.recipeId">
+        </select>
+        <select v-model="form.recipeId" aria-label="食谱">
         <option v-for="r in recipes" :key="r.id" :value="r.id">{{ r.recipeName }}（{{ r.totalCost }}元）</option>
-      </select>
-      <input v-model="form.mealDate" type="date" />
-      <select v-model="form.mealType">
+        </select>
+        <input v-model="form.mealDate" type="date" aria-label="用餐日期" />
+        <select v-model="form.mealType" aria-label="餐次">
         <option value="BREAKFAST">早餐</option>
         <option value="LUNCH">午餐</option>
         <option value="DINNER">晚餐</option>
-      </select>
-      <input v-model="form.quantity" type="number" min="1" placeholder="份数" style="width:80px" />
-      <input v-model="form.deliveryAddress" placeholder="配送地址" />
-      <button @click="create">提交订餐</button>
-      <button class="plain" @click="load">刷新</button>
+        </select>
+        <input v-model="form.quantity" type="number" min="1" placeholder="份数" style="width:80px" />
+        <input v-model="form.deliveryAddress" placeholder="配送地址" />
+        <button @click="create">提交订餐</button>
+      </template>
     </div>
     <p v-if="error" class="error">{{ error }}</p>
     <p v-if="message" class="message">{{ message }}</p>
@@ -36,7 +38,7 @@
               <button class="plain" v-if="o.status === 'PREPARING' && canAdvance" @click="advance(o.id, 'DELIVERING')">开始配送</button>
               <button class="plain" v-if="o.status === 'DELIVERING' && canAdvance" @click="advance(o.id, 'COMPLETED')">送达完成</button>
               <button class="plain" v-if="o.status === 'CREATED' && canEdit" @click="startEdit(o)">修改</button>
-              <button class="plain" v-if="(o.status === 'CREATED' || o.status === 'PREPARING')" @click="startCancel(o)">取消</button>
+              <button class="plain" v-if="canCancel && (o.status === 'CREATED' || o.status === 'PREPARING')" @click="startCancel(o)">取消</button>
             </td>
           </tr>
           <tr v-if="editingId === o.id">
@@ -76,6 +78,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import request from '../src/api/request'
+import { can } from '../src/auth'
 
 const orders = ref<any[]>([])
 const residents = ref<any[]>([])
@@ -87,9 +90,10 @@ const editingId = ref<number | null>(null)
 const cancelTarget = ref<any>(null)
 const cancelReason = ref('')
 const editForm = reactive({ recipeId: 1, quantity: 1, deliveryAddress: '' })
-const role = localStorage.getItem('role') || ''
-const canAdvance = role === 'KITCHEN' || role === 'ADMIN'
-const canEdit = role === 'RESIDENT' || role === 'ADMIN'
+const canAdvance = can('order:advance')
+const canEdit = can('order:edit')
+const canCancel = can('order:cancel')
+const canCreate = can('order:create')
 const form = reactive({
   residentId: 0,
   recipeId: 0,
@@ -116,6 +120,7 @@ function recipeName(id: number) {
 }
 
 async function loadDict() {
+  if (!canCreate.value) return
   try {
     const [res, rec]: any[] = await Promise.all([
       request.get('/api/base/residents', { params: { status: 1 } }),

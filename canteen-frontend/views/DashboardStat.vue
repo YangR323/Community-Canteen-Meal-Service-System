@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="card">
     <h3>统计看板与仿真</h3>
     <div class="row">
@@ -19,10 +19,10 @@
       <input v-model="status" placeholder="状态过滤（如 CREATED）" />
       <input v-model="orgName" placeholder="组织/社区" />
       <input v-model="category" placeholder="菜品分类" />
-      <label class="inline-field">计划订餐量（份）<input v-model="plannedQuantity" type="number" min="0" placeholder="如 1000" style="width:100px" /></label>
+      <label v-if="canSimulate" class="inline-field">计划订餐量（份）<input v-model="plannedQuantity" type="number" min="0" placeholder="如 1000" style="width:100px" /></label>
       <button @click="load">查询统计</button>
-      <button class="plain" @click="simulate">备餐仿真</button>
-      <button class="plain" @click="exportXlsx">导出Excel</button>
+      <button class="plain" v-if="canSimulate" @click="simulate">备餐仿真</button>
+      <button class="plain" v-if="canExport" @click="exportXlsx">导出Excel</button>
       <button class="plain" @click="printPage">打印</button>
     </div>
 
@@ -75,6 +75,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import request from '../src/api/request'
+import { can } from '../src/auth'
 
 const mealDate = ref(new Date().toISOString().slice(0, 10))
 const mealType = ref('')
@@ -89,6 +90,8 @@ const summary = ref<any[]>([])
 const multi = ref<any[]>([])
 const sim = ref<any>(null)
 const error = ref('')
+const canSimulate = can('stats:simulate')
+const canExport = can('stats:export')
 
 async function load() {
   error.value = ''

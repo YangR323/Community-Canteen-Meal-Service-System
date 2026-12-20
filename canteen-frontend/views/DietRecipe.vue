@@ -13,7 +13,7 @@
       <button class="plain" @click="load">刷新</button>
     </div>
 
-    <template v-if="canEdit">
+    <template v-if="canGenerate">
       <div class="toolbar-card">
         <div class="row">
           <label class="field">目标健康标签
@@ -58,12 +58,12 @@
             <td>
               <button class="plain" v-if="canConfirm && r.status === 'WAIT_CONFIRM'" @click="openAction(r, 'confirm')">确认</button>
               <button class="plain" v-if="canPublish && r.status === 'CONFIRMED'" @click="openAction(r, 'publish')">发布</button>
-              <button class="plain" v-if="canPublish && (r.status === 'CONFIRMED' || r.status === 'PUBLISHED')" @click="openAction(r, 'withdraw')">撤回</button>
+              <button class="plain" v-if="canWithdraw && (r.status === 'PUBLISHED' || r.status === 'REVOKED')" @click="openAction(r, 'withdraw')">撤回</button>
               <button class="plain" v-if="canEdit && r.status !== 'PUBLISHED' && r.status !== 'COMPLETED'" @click="startEdit(r)">修改</button>
               <button class="danger" v-if="canEdit && r.status !== 'PUBLISHED' && r.status !== 'COMPLETED'" @click="startDelete(r)">删除</button>
             </td>
           </tr>
-          <tr v-if="editingId === r.id">
+          <tr v-if="(canEdit || canConfirm) && editingId === r.id">
             <td colspan="11" class="edit-cell">
               <div class="row">
                 <label class="field">食谱名称<input v-model="editForm.recipeName" /></label>
@@ -83,20 +83,20 @@
                     <span v-if="!editDishes.length" class="muted">未选择菜品</span>
                   </div>
                 </div>
-                <button class="plain" @click="openDishPicker(r)">修改菜品</button>
+                <button v-if="canEdit" class="plain" @click="openDishPicker(r)">修改菜品</button>
               </div>
               <div class="row">
                 <span class="summary">总价格：<b>{{ editTotalCost }}</b> 元</span>
                 <span class="summary">总营养成分：热量 {{ editTotalKcal }} kcal，蛋白质 {{ editNutrition.protein }} g，脂肪 {{ editNutrition.fat }} g，碳水 {{ editNutrition.carb }} g，钠 {{ editNutrition.sodium }} mg，纤维 {{ editNutrition.fiber }} g</span>
               </div>
               <div class="row">
-                <button @click="saveEdit(r)">保存</button>
+                <button v-if="canEdit" @click="saveEdit(r)">保存</button>
                 <button class="plain" @click="closeInline">取消</button>
                 <span v-if="formError" class="error">{{ formError }}</span>
               </div>
             </td>
           </tr>
-          <tr v-if="deleteTarget && deleteTarget.id === r.id">
+          <tr v-if="canEdit && deleteTarget && deleteTarget.id === r.id">
             <td colspan="11" class="edit-cell">
               <div class="row">
                 <span>确认删除食谱「<b>{{ deleteTarget.recipeName }}</b>」吗？此操作不可恢复。</span>
@@ -106,7 +106,7 @@
               </div>
             </td>
           </tr>
-          <tr v-if="actionTarget && actionTarget.id === r.id">
+          <tr v-if="canAction(actionType) && actionTarget && actionTarget.id === r.id">
             <td colspan="11" class="edit-cell">
               <div class="row">
                 <span>{{ actionTitle }}</span>
@@ -122,7 +122,7 @@
       </tbody>
     </table>
 
-    <div v-if="pickerVisible" class="modal-mask" @click.self="closePicker">
+    <div v-if="canEdit && pickerVisible" class="modal-mask" @click.self="closePicker">
       <div class="modal">
         <div class="modal-head">
           <b>菜品清单（多选）</b>
@@ -161,6 +161,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import request from '../src/api/request'
+import { can } from '../src/auth'
 
 const status = ref('')
 const date = ref(new Date().toISOString().slice(0, 10))
@@ -174,10 +175,11 @@ const solved = ref<any[]>([])
 const error = ref('')
 const message = ref('')
 const formError = ref('')
-const role = localStorage.getItem('role') || ''
-const canConfirm = role === 'NUTRITIONIST' || role === 'ADMIN'
-const canPublish = role === 'ADMIN'
-const canEdit = role === 'NUTRITIONIST' || role === 'ADMIN'
+const canConfirm = can('recipe:confirm')
+const canPublish = can('recipe:publish')
+const canWithdraw = can('recipe:withdraw')
+const canEdit = can('recipe:edit')
+const canGenerate = can('recipe:generate')
 
 const editingId = ref<number | null>(null)
 const editForm = reactive<any>({ recipeName: '', mealDate: '', mealType: 'LUNCH', dishIds: [] as number[], opinion: '' })
@@ -321,9 +323,9 @@ function dishNames(ids: any) {
 async function loadDict() {
   try {
     const [t, d, n]: any[] = await Promise.all([
-      request.get('/api/base/tags'),
-      request.get('/api/base/dishes', { params: { status: 1 } }),
-      request.get('/api/base/nutrition')
+      canGenerate.value ? request.get('/api/base/tags') : Promise.resolve({ data: { list: [] } }),
+      canGenerate.value ? request.get('/api/base/dishes', { params: { status: 1 } }) : Promise.resolve({ data: { list: [] } }),
+      canGenerate.value ? request.get('/api/base/nutrition') : Promise.resolve({ data: [] })
     ])
     tags.value = (t.data?.list || []).filter((x: any) => x.status === 1)
     dishes.value = d.data?.list || []
@@ -388,6 +390,10 @@ async function generate() {
   } catch (e: any) {
     error.value = e.message
   }
+}
+
+function canAction(type: string) {
+  return type === 'confirm' ? canConfirm.value : type === 'publish' ? canPublish.value : canWithdraw.value
 }
 
 function openAction(r: any, type: 'confirm' | 'publish' | 'withdraw') {
