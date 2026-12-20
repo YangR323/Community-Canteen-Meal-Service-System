@@ -1,12 +1,30 @@
 <template>
   <div class="card">
     <h3>订餐与厨房</h3>
+    <div v-if="isAdmin" class="row filter-row">
+      <label>状态
+        <select v-model="filters.status" aria-label="订单状态筛选">
+          <option value="">全部</option>
+          <option value="CREATED">已创建</option>
+          <option value="PREPARING">备餐中</option>
+          <option value="DELIVERING">配送中</option>
+          <option value="COMPLETED">已完成</option>
+          <option value="CANCELED">已取消</option>
+        </select>
+      </label>
+      <label>用餐日期
+        <input v-model="filters.mealDate" type="date" aria-label="订单日期筛选" />
+      </label>
+      <button class="plain" @click="load">筛选</button>
+      <button v-if="filters.status || filters.mealDate" class="plain" @click="resetFilters">清空筛选</button>
+    </div>
     <div class="row">
       <button class="plain" @click="load">刷新</button>
       <template v-if="canCreate">
-        <select v-model="form.residentId" aria-label="居民">
+        <select v-if="isAdmin" v-model="form.residentId" aria-label="居民">
         <option v-for="r in residents" :key="r.id" :value="r.id">{{ r.name }}（{{ r.phone }}）</option>
         </select>
+        <span v-else-if="auth.user" class="self-label">订餐居民：{{ auth.user.realName || auth.user.username }}</span>
         <select v-model="form.recipeId" aria-label="食谱">
         <option v-for="r in recipes" :key="r.id" :value="r.id">{{ r.recipeName }}（{{ r.totalCost }}元）</option>
         </select>
@@ -78,8 +96,10 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import request from '../src/api/request'
-import { can } from '../src/auth'
+import { auth, can, has } from '../src/auth'
 
+const isAdmin = has('page:users')
+const filters = reactive({ status: '', mealDate: '' })
 const orders = ref<any[]>([])
 const residents = ref<any[]>([])
 const recipes = ref<any[]>([])
@@ -120,26 +140,42 @@ function recipeName(id: number) {
 }
 
 async function loadDict() {
-  if (!canCreate.value) return
   try {
-    const [res, rec]: any[] = await Promise.all([
-      request.get('/api/base/residents', { params: { status: 1 } }),
-      request.get('/api/recipe')
-    ])
-    residents.value = res.data?.list || []
+    const rec: any = await request.get('/api/recipe')
     recipes.value = rec.data || []
+    if (isAdmin || (canCreate.value && !isAdmin)) {
+      // 管理员取全部居民用于下单选择；居民账号后端只返回本人档案
+      const res: any = await request.get('/api/base/residents', { params: { status: 1 } })
+      residents.value = res.data?.list || []
+    }
+    if (!isAdmin && auth.user) {
+      const own = Number(auth.user.residentId) || 0
+      form.residentId = own
+      if (own && !residents.value.some(r => r.id === own)) {
+        residents.value.push({ id: own, name: auth.user.realName || auth.user.username, phone: '' })
+      }
+    }
+    if (!form.residentId && residents.value.length) form.residentId = residents.value[0].id
+    if (!form.recipeId && recipes.value.length) form.recipeId = recipes.value[0].id
   } catch (e: any) {
     error.value = e.message
   }
 }
 
+function resetFilters() {
+  filters.status = ''
+  filters.mealDate = ''
+  load()
+}
+
 async function load() {
   error.value = ''
   try {
-    const res: any = await request.get('/api/order')
+    const params: Record<string, string> = {}
+    if (isAdmin && filters.status) params.status = filters.status
+    if (isAdmin && filters.mealDate) params.mealDate = filters.mealDate
+    const res: any = await request.get('/api/order', { params })
     orders.value = res.data || []
-    if (!form.residentId && residents.value.length) form.residentId = residents.value[0].id
-    if (!form.recipeId && recipes.value.length) form.recipeId = recipes.value[0].id
   } catch (e: any) {
     error.value = e.message
   }
@@ -148,6 +184,7 @@ async function load() {
 async function create() {
   error.value = ''
   message.value = ''
+  if (!isAdmin && !Number(auth.user?.residentId)) { error.value = '当前账号未关联居民档案，请联系管理员'; return }
   if (!form.residentId) { error.value = '请选择居民'; return }
   if (!form.recipeId) { error.value = '请选择食谱'; return }
   if (!form.quantity || Number(form.quantity) < 1) { error.value = '份数必须大于0'; return }
@@ -242,6 +279,8 @@ onMounted(async () => {
 .badge.CANCELED { background: #fbe9e7; color: #c0392b; }
 .message { color: #1e8449; font-size: 13px; }
 .empty { text-align: center; color: #999; padding: 20px; }
+.filter-row label { font-size: 13px; color: #555; }
+.self-label { font-size: 13px; color: #555; }
 .edit-cell { background: #f7fafd; padding: 12px 16px; }
 .field { display: flex; flex-direction: column; font-size: 12px; color: #555; gap: 4px; }
 .field input, .field select { padding: 6px 8px; border: 1px solid #ccd4dd; border-radius: 4px; font-size: 13px; }

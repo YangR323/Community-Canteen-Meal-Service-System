@@ -145,8 +145,28 @@ CREATE TABLE IF NOT EXISTS canteen_user (
   role VARCHAR(30) NOT NULL COMMENT '角色：ADMIN/NUTRITIONIST/KITCHEN/RESIDENT',
   role_name VARCHAR(50) DEFAULT '' COMMENT '角色名称',
   real_name VARCHAR(50) DEFAULT '' COMMENT '姓名',
+  resident_id BIGINT DEFAULT NULL COMMENT '居民账号绑定的居民档案ID',
   status TINYINT(1) DEFAULT 1 COMMENT '状态 1启用0停用',
   create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
   update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uk_user_username (username)
+  UNIQUE KEY uk_user_username (username),
+  KEY idx_user_resident (resident_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统用户表';
+
+-- 9. 高权限账号注册申请表（居民自助注册直接生效；管理端角色须管理员审核通过或后台创建）
+CREATE TABLE IF NOT EXISTS account_apply (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '主键',
+  username VARCHAR(50) NOT NULL COMMENT '申请的登录账号',
+  password VARCHAR(128) NOT NULL COMMENT '密码哈希（盐+SHA-256），审核通过后写入账号表',
+  real_name VARCHAR(50) NOT NULL COMMENT '姓名',
+  role VARCHAR(30) NOT NULL COMMENT '申请角色：ADMIN/NUTRITIONIST/KITCHEN',
+  phone VARCHAR(30) DEFAULT '' COMMENT '联系电话（选填）',
+  reason VARCHAR(255) DEFAULT '' COMMENT '申请说明',
+  status VARCHAR(20) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING待审核/APPROVED已通过/REJECTED已拒绝',
+  opinion VARCHAR(255) DEFAULT '' COMMENT '审核意见',
+  audit_by VARCHAR(50) DEFAULT '' COMMENT '审核人',
+  create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '申请时间',
+  audit_time DATETIME DEFAULT NULL COMMENT '审核时间',
+  KEY idx_apply_status (status),
+  KEY idx_apply_username (username)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='高权限账号注册申请及审核表';

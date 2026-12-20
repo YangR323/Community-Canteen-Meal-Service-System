@@ -7,6 +7,7 @@ export interface AuthUser {
   realName?: string
   role: string
   roleName?: string
+  residentId?: number | null
   permissions: string[]
   home: string
 }
@@ -46,6 +47,7 @@ export function saveSession(data: AuthUser & { token?: string }) {
     realName: data.realName || '',
     role: data.role,
     roleName: data.roleName || data.role,
+    residentId: data.residentId ?? null,
     permissions: [...data.permissions],
     home: data.home
   }

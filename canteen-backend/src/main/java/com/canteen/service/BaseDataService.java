@@ -64,6 +64,10 @@ public class BaseDataService {
         return pageResidents(keyword, status, 1, 500).getList();
     }
 
+    public Resident getResident(Long id) {
+        return residentMapper.selectById(id);
+    }
+
     public Resident saveResident(Resident r) {
         if (r.getName() == null || r.getName().isBlank() || r.getPhone() == null || r.getPhone().isBlank()) {
             throw new BizException(400, "姓名和手机号不能为空");

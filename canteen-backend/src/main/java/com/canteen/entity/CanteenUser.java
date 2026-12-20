@@ -18,6 +18,8 @@ public class CanteenUser {
     private String role;
     private String roleName;
     private String realName;
+    /** 居民账号绑定的居民档案 ID，非居民账号为空。 */
+    private Long residentId;
     private Integer status;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;

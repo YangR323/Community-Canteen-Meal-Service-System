@@ -63,3 +63,8 @@ INSERT INTO canteen_user (username, password, role, role_name, real_name, status
 ('nutrition','544da92a814cc2149169f2ecd6af611d2a22cb11fe9ce119313a48058e42bbcf','NUTRITIONIST','营养师','营养师A',1),
 ('kitchen','544da92a814cc2149169f2ecd6af611d2a22cb11fe9ce119313a48058e42bbcf','KITCHEN','食堂厨师','王师傅',1),
 ('resident','544da92a814cc2149169f2ecd6af611d2a22cb11fe9ce119313a48058e42bbcf','RESIDENT','居民','张大爷',1);
+
+-- 示例居民账号绑定到居民档案“张大爷”（13800000001），用于验证居民只能查看和取消本人订单
+UPDATE canteen_user
+SET resident_id = (SELECT id FROM resident WHERE phone = '13800000001' LIMIT 1)
+WHERE username = 'resident' AND resident_id IS NULL;

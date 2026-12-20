@@ -35,6 +35,8 @@ public class AuthInterceptor implements HandlerInterceptor {
         String role = user.getRole();
         request.setAttribute("currentUser", user.getUsername());
         request.setAttribute("currentRole", role);
+        request.setAttribute("currentUserId", user.getId());
+        request.setAttribute("currentResidentId", user.getResidentId());
 
         String uri = request.getRequestURI();
         String method = request.getMethod().toUpperCase();
@@ -45,13 +47,13 @@ public class AuthInterceptor implements HandlerInterceptor {
                 throw new BizException(403, "无权执行该管理操作");
             }
         }
-        // 基础数据：管理员/营养师可读写；居民可读/写居民档案且只读菜品；厨师只读菜品
+        // 基础数据：管理员/营养师可读写；居民不能维护基础数据，仅可读本人居民档案；厨师只读菜品
         if (uri.startsWith("/api/base")) {
             boolean privileged = Set.of("ADMIN", "NUTRITIONIST").contains(role);
             if (!privileged) {
                 boolean allowed = false;
                 if ("RESIDENT".equals(role)) {
-                    allowed = uri.equals("/api/base/residents") && ("GET".equals(method) || "POST".equals(method))
+                    allowed = ("/api/base/residents".equals(uri) && "GET".equals(method))
                             || (uri.startsWith("/api/base/dishes") && "GET".equals(method));
                 } else if ("KITCHEN".equals(role)) {
                     allowed = uri.startsWith("/api/base/dishes") && "GET".equals(method);
@@ -84,17 +86,28 @@ public class AuthInterceptor implements HandlerInterceptor {
                 throw new BizException(403, "当前角色仅可查看食谱");
             }
         }
-        // 订单：营养师只读；居民不可推进厨房状态；厨师不可修改订单
+        // 订单：营养师只读；厨师仅查看与推进入餐；居民仅查看本人订单、订餐与取消；管理员可执行全部操作
         if (uri.startsWith("/api/order")) {
-            boolean write = "POST".equals(method) || "PUT".equals(method);
-            if ("NUTRITIONIST".equals(role) && write) {
+            boolean post = "POST".equals(method);
+            boolean put = "PUT".equals(method);
+            if ("NUTRITIONIST".equals(role) && (post || put)) {
                 throw new BizException(403, "营养师仅可查看订餐");
             }
-            if ("RESIDENT".equals(role) && uri.contains("/advance")) {
-                throw new BizException(403, "居民无权推进厨房状态");
+            if ("KITCHEN".equals(role)) {
+                boolean advance = post && uri.endsWith("/advance");
+                if (put || (post && !advance)) {
+                    throw new BizException(403, "厨师仅可推进入餐，无权修改订单");
+                }
             }
-            if ("KITCHEN".equals(role) && "PUT".equals(method)) {
-                throw new BizException(403, "厨师无权修改订单");
+            if ("RESIDENT".equals(role)) {
+                boolean create = post && uri.matches("^/api/order/?$");
+                boolean cancel = post && uri.endsWith("/cancel");
+                if (put) {
+                    throw new BizException(403, "居民无权修改订单");
+                }
+                if (post && !create && !cancel) {
+                    throw new BizException(403, "居民仅可订餐、取消和查看自己的订单");
+                }
             }
         }
         return true;

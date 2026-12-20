@@ -17,6 +17,7 @@ public class PermissionService {
     public static final String PAGE_ORDER = "page:order";
     public static final String PAGE_STATS = "page:stats";
     public static final String PAGE_AUDIT = "page:audit";
+    public static final String PAGE_USERS = "page:users";
 
     public static final String RECIPE_CONFIRM = "recipe:confirm";
     public static final String RECIPE_PUBLISH = "recipe:publish";
@@ -47,14 +48,15 @@ public class PermissionService {
 
     public String home(String role) {
         List<String> permissions = permissions(role);
-        for (String page : List.of(PAGE_BASE, PAGE_RECIPE, PAGE_ORDER, PAGE_STATS, PAGE_AUDIT)) {
+        for (String page : List.of(PAGE_BASE, PAGE_RECIPE, PAGE_ORDER, PAGE_STATS, PAGE_AUDIT, PAGE_USERS)) {
             if (permissions.contains(page)) {
                 return switch (page) {
                     case PAGE_BASE -> "/base";
                     case PAGE_RECIPE -> "/recipe";
                     case PAGE_ORDER -> "/order";
                     case PAGE_STATS -> "/stats";
-                    default -> "/audit";
+                    case PAGE_AUDIT -> "/audit";
+                    default -> "/users";
                 };
             }
         }
@@ -64,15 +66,12 @@ public class PermissionService {
     private static Map<String, List<String>> rolePermissions() {
         Map<String, List<String>> map = new LinkedHashMap<>();
         map.put("ADMIN", concat(List.of(PAGE_BASE), RECIPE_BASE, ORDER_BASE, STATS_BASE,
-                List.of(PAGE_AUDIT, AUDIT_RETRY)));
+                List.of(PAGE_AUDIT, AUDIT_RETRY, PAGE_USERS)));
         map.put("NUTRITIONIST", concat(List.of(PAGE_BASE), RECIPE_BASE.stream()
                         .filter(p -> !p.equals(RECIPE_PUBLISH) && !p.equals(RECIPE_WITHDRAW)).toList(),
-                ORDER_BASE.stream().filter(p -> !p.equals(ORDER_CREATE) && !p.equals(ORDER_EDIT)).toList()));
-        map.put("KITCHEN", concat(List.of(PAGE_RECIPE), ORDER_BASE.stream()
-                        .filter(p -> p.equals(PAGE_ORDER) || p.equals(ORDER_ADVANCE)).toList(), STATS_BASE));
-        map.put("RESIDENT", concat(ORDER_BASE.stream()
-                        .filter(p -> !p.equals(ORDER_ADVANCE) && !p.equals(ORDER_EDIT)).toList(),
-                List.of(PAGE_RECIPE)));
+                List.of(PAGE_ORDER)));
+        map.put("KITCHEN", concat(List.of(PAGE_RECIPE, PAGE_ORDER, ORDER_ADVANCE), STATS_BASE));
+        map.put("RESIDENT", List.of(PAGE_RECIPE, PAGE_ORDER, ORDER_CREATE, ORDER_CANCEL));
         return Map.copyOf(map);
     }
 

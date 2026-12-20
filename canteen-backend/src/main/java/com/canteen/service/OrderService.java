@@ -80,7 +80,11 @@ public class OrderService {
             Order oldIdem = orderMapper.selectOne(new LambdaQueryWrapper<Order>()
                     .eq(Order::getIdempotentKey, req.getIdempotentKey()));
             if (oldIdem != null) {
-                return oldIdem;
+                // 幂等键只对同一居民有效，避免复用他人幂等键读取到别人的订单
+                if (java.util.Objects.equals(oldIdem.getResidentId(), req.getResidentId())) {
+                    return oldIdem;
+                }
+                throw new BizException(409, "幂等键已被占用，请重新提交");
             }
         }
         Resident resident = residentMapper.selectById(req.getResidentId());

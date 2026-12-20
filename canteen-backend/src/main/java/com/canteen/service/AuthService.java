@@ -68,6 +68,7 @@ public class AuthService {
         info.put("realName", user.getRealName() == null ? "" : user.getRealName());
         info.put("roleName", roleName(role));
         info.put("role", role);
+        info.put("residentId", user.getResidentId());
         info.put("permissions", permissionService.permissions(role));
         info.put("home", permissionService.home(role));
         if (token == null) {
@@ -136,7 +137,7 @@ public class AuthService {
                 a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
     }
 
-    private String roleName(String role) {
+    public static String roleName(String role) {
         return switch (role) {
             case "ADMIN" -> "社区管理员";
             case "NUTRITIONIST" -> "营养师";

@@ -11,7 +11,10 @@
         <input v-model="password" type="password" placeholder="请输入密码" @keyup.enter="login" />
       </div>
       <div v-if="error" class="error">{{ error }}</div>
-      <button @click="login">登录</button>
+      <div class="row">
+        <button @click="login">登录</button>
+        <button class="plain" @click="router.push('/register')">注册账号</button>
+      </div>
     </div>
   </div>
 </template>

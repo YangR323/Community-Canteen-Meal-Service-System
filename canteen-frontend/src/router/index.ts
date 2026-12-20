@@ -4,11 +4,13 @@ import { auth, clearSession, fetchMe } from '../auth'
 const routes = [
   { path: '/', redirect: '/login' },
   { path: '/login', component: () => import('../../views/Login.vue'), meta: { public: true } },
+  { path: '/register', component: () => import('../../views/Register.vue'), meta: { public: true } },
   { path: '/base', component: () => import('../../views/BaseData.vue'), meta: { permission: 'page:base' } },
   { path: '/recipe', component: () => import('../../views/DietRecipe.vue'), meta: { permission: 'page:recipe:view' } },
   { path: '/order', component: () => import('../../views/OrderMeal.vue'), meta: { permission: 'page:order' } },
   { path: '/stats', component: () => import('../../views/DashboardStat.vue'), meta: { permission: 'page:stats' } },
-  { path: '/audit', component: () => import('../../views/AuditManage.vue'), meta: { permission: 'page:audit' } }
+  { path: '/audit', component: () => import('../../views/AuditManage.vue'), meta: { permission: 'page:audit' } },
+  { path: '/users', component: () => import('../../views/UserManage.vue'), meta: { permission: 'page:users' } }
 ]
 
 const router = createRouter({

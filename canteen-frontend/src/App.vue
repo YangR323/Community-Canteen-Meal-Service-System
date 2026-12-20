@@ -21,13 +21,14 @@ import { auth, clearSession, fetchMe, has } from './auth'
 
 const route = useRoute()
 const router = useRouter()
-const isLogin = computed(() => route.path === '/login')
+const isLogin = computed(() => route.meta.public === true)
 const nav = [
   { path: '/base', label: '基础数据', permission: 'page:base' },
   { path: '/recipe', label: '周食谱', permission: 'page:recipe:view' },
   { path: '/order', label: '订餐厨房', permission: 'page:order' },
   { path: '/stats', label: '统计看板', permission: 'page:stats' },
-  { path: '/audit', label: '审计管理', permission: 'page:audit' }
+  { path: '/audit', label: '审计管理', permission: 'page:audit' },
+  { path: '/users', label: '用户管理', permission: 'page:users' }
 ]
 const visibleNav = computed(() => nav.filter(item => has(item.permission)))
 

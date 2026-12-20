@@ -8,6 +8,7 @@ import com.canteen.entity.Nutrition;
 import com.canteen.entity.Resident;
 import com.canteen.service.BaseDataService;
 import com.canteen.service.BaseImportService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,7 +34,18 @@ public class BaseDataController {
     public R<PageVO<Resident>> residents(@RequestParam(required = false) String keyword,
                                          @RequestParam(required = false) Integer status,
                                          @RequestParam(required = false) Integer page,
-                                         @RequestParam(required = false) Integer size) {
+                                         @RequestParam(required = false) Integer size,
+                                         HttpServletRequest request) {
+        // 居民账号只能看到本人的居民档案，不能借查询参数浏览其他居民信息
+        if ("RESIDENT".equals(request.getAttribute("currentRole"))) {
+            Object rid = request.getAttribute("currentResidentId");
+            if (rid == null) {
+                return R.ok(new PageVO<>(List.of(), 0, 1, 500));
+            }
+            Resident self = service.getResident(((Number) rid).longValue());
+            boolean visible = self != null && (status == null || status.equals(self.getStatus()));
+            return R.ok(new PageVO<>(visible ? List.of(self) : List.of(), 0, 1, 500));
+        }
         if (page == null && size == null) {
             return R.ok(new PageVO<>(service.listResidents(keyword, status), 0, 1, 500));
         }
