@@ -160,7 +160,7 @@ public class RetryAuditService {
         String action = a.getAction() == null ? "" : a.getAction();
         String bizId = a.getBizId() == null ? "" : a.getBizId();
         if ("OrderService".equals(module)) {
-            if ("create".equals(action)) {
+            if ("create".equalsIgnoreCase(action)) {
                 // 创建订单失败时 record 还没写 bizId；尝试按已存在的订单恢复：若 bizId 是订单号则重发厨房通知
                 if (bizId.isBlank() || !bizId.matches("\\d+")) {
                     return false;
@@ -173,7 +173,7 @@ public class RetryAuditService {
                 return true;
             }
             Long id = Long.valueOf(bizId);
-            if ("update".equals(action)) {
+            if ("update".equalsIgnoreCase(action)) {
                 OrderReq req = new OrderReq();
                 Order order = orderService.get(id);
                 req.setRecipeId(order.getRecipeId());
@@ -182,11 +182,11 @@ public class RetryAuditService {
                 orderService.update(id, req, "system-retry");
                 return true;
             }
-            if ("cancel".equals(action)) {
+            if ("cancel".equalsIgnoreCase(action)) {
                 orderService.cancel(id, a.getOpinion(), "system-retry");
                 return true;
             }
-            if ("advance".equals(action)) {
+            if ("advance".equalsIgnoreCase(action)) {
                 Order order = orderService.get(id);
                 orderService.advance(id, order.getStatus(), "system-retry", a.getOpinion());
                 return true;
@@ -198,11 +198,11 @@ public class RetryAuditService {
                 return false;
             }
             Long id = Long.valueOf(bizId);
-            if ("confirm".equals(action)) {
+            if ("confirm".equalsIgnoreCase(action)) {
                 dietPlanService.confirm(id, a.getOpinion(), a.getOperator());
                 return true;
             }
-            if ("publish".equals(action)) {
+            if ("publish".equalsIgnoreCase(action)) {
                 Recipe before = dietPlanService.getRecipe(id);
                 if ("CONFIRMED".equals(before.getStatus())) {
                     dietPlanService.publish(id, a.getOpinion(), a.getOperator());
@@ -210,11 +210,11 @@ public class RetryAuditService {
                 }
                 return false;
             }
-            if ("withdraw".equals(action)) {
+            if ("withdraw".equalsIgnoreCase(action)) {
                 dietPlanService.revoke(id, a.getOpinion(), a.getOperator());
                 return true;
             }
-            if ("update".equals(action)) {
+            if ("update".equalsIgnoreCase(action)) {
                 dietPlanService.update(id, null, a.getOpinion(), a.getOperator());
                 return true;
             }
