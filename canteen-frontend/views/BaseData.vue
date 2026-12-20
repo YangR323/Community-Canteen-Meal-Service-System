@@ -6,7 +6,7 @@
       <input v-if="tab !== 'nutrition'" v-model="statusFilter" placeholder="状态（启用/停用）" style="width:150px" />
       <button @click="load">查询</button>
       <button @click="resetFilter">重置</button>
-      <button class="plain" @click="startCreate">新增{{ currentLabel }}</button>
+      <button v-if="tab !== 'nutrition'" class="plain" @click="startCreate">新增{{ currentLabel }}</button>
       <button class="plain" @click="openImport">批量导入</button>
     </div>
 
