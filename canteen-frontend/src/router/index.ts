@@ -3,9 +3,9 @@ import { createRouter, createWebHistory } from 'vue-router'
 const routes = [
   { path: '/', redirect: '/login' },
   { path: '/login', component: () => import('../../views/Login.vue'), meta: { public: true } },
-  { path: '/base', component: () => import('../../views/BaseData.vue'), meta: { roles: ['ADMIN', 'NUTRITIONIST'] } },
-  { path: '/recipe', component: () => import('../../views/DietRecipe.vue'), meta: { roles: ['ADMIN', 'NUTRITIONIST', 'RESIDENT'] } },
-  { path: '/order', component: () => import('../../views/OrderMeal.vue'), meta: { roles: ['ADMIN', 'KITCHEN', 'RESIDENT'] } },
+  { path: '/base', component: () => import('../../views/BaseData.vue'), meta: { roles: ['ADMIN', 'NUTRITIONIST', 'RESIDENT', 'KITCHEN'] } },
+  { path: '/recipe', component: () => import('../../views/DietRecipe.vue'), meta: { roles: ['ADMIN', 'NUTRITIONIST', 'RESIDENT', 'KITCHEN'] } },
+  { path: '/order', component: () => import('../../views/OrderMeal.vue'), meta: { roles: ['ADMIN', 'KITCHEN', 'RESIDENT', 'NUTRITIONIST'] } },
   { path: '/stats', component: () => import('../../views/DashboardStat.vue'), meta: { roles: ['ADMIN', 'KITCHEN'] } },
   { path: '/audit', component: () => import('../../views/AuditManage.vue'), meta: { roles: ['ADMIN'] } }
 ]

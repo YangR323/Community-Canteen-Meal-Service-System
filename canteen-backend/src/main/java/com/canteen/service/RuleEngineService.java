@@ -11,14 +11,26 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
+/**
+ * 营养配餐规则引擎：
+ * 1. 单份热量须落入适用标签区间；未指定标签时按默认区间 350-800 kcal；
+ * 2. 忌口/禁忌成分按逗号、顿号拆分后与菜品名称、原料、冲突标签做包含匹配；
+ * 3. 成本同时受标签预算、居民单餐预算与 30 元硬上限约束；
+ * 4. 需营养师确认的标签（特殊人群）必须由营养师确认，且发布时仍保持确认状态。
+ */
 @Service
 @RequiredArgsConstructor
 public class RuleEngineService {
 
+    public static final BigDecimal DEFAULT_MIN_KCAL = new BigDecimal("350");
+    public static final BigDecimal DEFAULT_MAX_KCAL = new BigDecimal("800");
     private static final BigDecimal HARD_MAX_COST = new BigDecimal("30.00");
 
     private final NutritionMapper nutritionMapper;
@@ -32,41 +44,64 @@ public class RuleEngineService {
     }
 
     public BigDecimal totalKcal(List<Dish> dishes) {
+        if (dishes == null) {
+            return BigDecimal.ZERO;
+        }
         Map<Long, Nutrition> map = nutritionMap();
         return dishes.stream()
                 .map(d -> map.get(d.getId()))
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .map(Nutrition::getKcal)
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     public BigDecimal totalCost(List<Dish> dishes) {
+        if (dishes == null) {
+            return BigDecimal.ZERO;
+        }
         return dishes.stream()
                 .map(Dish::getUnitCost)
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
+    /** 单份营养校验：热量 + 禁忌食材 + 成本（不匹配患者个人忌口，因食谱面向整个标签人群）。 */
+    public String check(HealthTag tag, List<Dish> dishes) {
+        return check(null, tag, dishes, false, null);
+    }
+
+    /** 单份营养校验：热量 + 禁忌食材 + 成本 + 居民个人忌口。 */
     public String check(Resident resident, HealthTag tag, List<Dish> dishes) {
+        return check(resident, tag, dishes, true, null);
+    }
+
+    /**
+     * @param applyPersonal 是否校验居民个人忌口与预算（食谱求解与生成按标签人群处理，不校验个人；下单时校验个人）
+     */
+    public String check(Resident resident, HealthTag tag, List<Dish> dishes, boolean applyPersonal, Nutrition[] preloaded) {
         if (dishes == null || dishes.isEmpty()) {
             return "配餐组合不能为空";
         }
-        Map<Long, Nutrition> nutrition = nutritionMap();
-        BigDecimal kcal = dishes.stream()
-                .map(d -> nutrition.get(d.getId()))
-                .filter(java.util.Objects::nonNull)
-                .map(Nutrition::getKcal)
-                .filter(java.util.Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        Map<Long, Nutrition> nutrition = preloaded != null ? index(preloaded) : nutritionMap();
+        BigDecimal kcal = BigDecimal.ZERO;
+        for (Dish d : dishes) {
+            Nutrition n = nutrition.get(d.getId());
+            if (n == null || n.getKcal() == null) {
+                return "菜品缺少营养成分：" + (d.getDishName() == null ? d.getId() : d.getDishName());
+            }
+            kcal = kcal.add(n.getKcal());
+        }
         BigDecimal cost = totalCost(dishes);
+        BigDecimal minKcal = tag != null && tag.getMinKcal() != null ? tag.getMinKcal() : DEFAULT_MIN_KCAL;
+        BigDecimal maxKcal = tag != null && tag.getMaxKcal() != null ? tag.getMaxKcal() : DEFAULT_MAX_KCAL;
+        if (kcal.compareTo(minKcal) < 0) {
+            return "热量低于最低约束：" + kcal + " < " + minKcal;
+        }
+        if (kcal.compareTo(maxKcal) > 0) {
+            return "热量超过上限：" + kcal + " > " + maxKcal;
+        }
         if (tag != null) {
-            if (tag.getMinKcal() != null && kcal.compareTo(tag.getMinKcal()) < 0) {
-                return "热量低于最低约束：" + kcal + " < " + tag.getMinKcal();
-            }
-            if (tag.getMaxKcal() != null && kcal.compareTo(tag.getMaxKcal()) > 0) {
-                return "热量超过上限：" + kcal + " > " + tag.getMaxKcal();
-            }
             if (tag.getMaxCost() != null && cost.compareTo(tag.getMaxCost()) > 0) {
                 return "成本超过标签预算：" + cost + " > " + tag.getMaxCost();
             }
@@ -76,10 +111,10 @@ public class RuleEngineService {
                 }
             }
         }
-        if (resident != null && resident.getDailyBudget() != null && cost.compareTo(resident.getDailyBudget()) > 0) {
-            return "成本超过居民预算：" + cost + " > " + resident.getDailyBudget();
-        }
-        if (resident != null) {
+        if (applyPersonal && resident != null) {
+            if (resident.getDailyBudget() != null && cost.compareTo(resident.getDailyBudget()) > 0) {
+                return "成本超过居民预算：" + cost + " > " + resident.getDailyBudget();
+            }
             for (String taboo : split(resident.getTabooFoods())) {
                 if (containsAny(dishes, taboo)) {
                     return "包含居民忌口：" + taboo;
@@ -90,6 +125,50 @@ public class RuleEngineService {
             return "总成本超过单餐上限30元";
         }
         return "OK";
+    }
+
+    /** 下单校验：同时应用标签约束与居民个人忌口/预算。 */
+    public String checkForResident(Resident resident, HealthTag tag, List<Dish> dishes) {
+        return check(resident, tag, dishes, true, null);
+    }
+
+    /**
+     * 状态流转前的确认规则：
+     * - 带 needNutritionistConfirm 的标签（特殊人群/高血压/糖尿病/高龄老人）必须先由营养师确认（WAIT_CONFIRM→CONFIRMED）才能发布；
+     * - 发布时状态必须为 CONFIRMED，且确认人不能为空、确认意见不能为空；
+     * - 撤回、再次发布前确认信息必须保留完整；
+     * - 所有标签的食谱都必须由营养师或管理员确认，营养师确认意见不能为空。
+     */
+    public void assertPublishable(HealthTag tag, String status, String confirmBy, String confirmOpinion) {
+        if (!"CONFIRMED".equals(status)) {
+            throw new BizException(400, "食谱需营养师确认后才能发布");
+        }
+        if (confirmBy == null || confirmBy.isBlank()) {
+            throw new BizException(400, "缺少营养师确认人，不允许发布");
+        }
+        boolean needConfirm = tag != null && Integer.valueOf(1).equals(tag.getNeedNutritionistConfirm());
+        if (needConfirm && (confirmOpinion == null || confirmOpinion.isBlank())) {
+            throw new BizException(400, "特殊人群食谱须营养师填写确认意见后才能发布");
+        }
+    }
+
+    /** 食谱生成/修改时按标签确定初始状态：需营养师确认的进入 WAIT_CONFIRM，普通标签也进入待确认流程。 */
+    public String initialStatus(HealthTag tag) {
+        return "WAIT_CONFIRM";
+    }
+
+    public void assertOk(String result) {
+        if (!"OK".equals(result)) {
+            throw new BizException(400, result);
+        }
+    }
+
+    private Map<Long, Nutrition> index(Nutrition[] arr) {
+        Map<Long, Nutrition> map = new HashMap<>();
+        for (Nutrition n : arr) {
+            map.put(n.getDishId(), n);
+        }
+        return map;
     }
 
     private boolean containsAny(List<Dish> dishes, String keyword) {
@@ -107,7 +186,7 @@ public class RuleEngineService {
         return false;
     }
 
-    private List<String> split(String text) {
+    public List<String> split(String text) {
         List<String> out = new ArrayList<>();
         if (text != null) {
             for (String s : text.split("[,，、]")) {
@@ -117,11 +196,5 @@ public class RuleEngineService {
             }
         }
         return out;
-    }
-
-    public void assertOk(String result) {
-        if (!"OK".equals(result)) {
-            throw new BizException(400, result);
-        }
     }
 }

@@ -24,9 +24,10 @@
           <td>{{ o.orderNo }}</td><td>{{ o.residentId }}</td><td>{{ o.recipeId }}</td><td>{{ o.mealDate }}</td>
           <td>{{ o.mealType }}</td><td>{{ o.quantity }}</td><td>{{ o.amount }}</td><td>{{ o.status }}</td>
           <td>
-            <button class="plain" v-if="o.status === 'CREATED'" @click="advance(o.id, 'PREPARING')">开始备餐</button>
-            <button class="plain" v-if="o.status === 'PREPARING'" @click="advance(o.id, 'DELIVERING')">开始配送</button>
-            <button class="plain" v-if="o.status === 'DELIVERING'" @click="advance(o.id, 'COMPLETED')">送达完成</button>
+            <button class="plain" v-if="o.status === 'CREATED' && canAdvance" @click="advance(o.id, 'PREPARING')">开始备餐</button>
+            <button class="plain" v-if="o.status === 'PREPARING' && canAdvance" @click="advance(o.id, 'DELIVERING')">开始配送</button>
+            <button class="plain" v-if="o.status === 'DELIVERING' && canAdvance" @click="advance(o.id, 'COMPLETED')">送达完成</button>
+            <button class="plain" v-if="o.status === 'CREATED' && canEdit" @click="editOrder(o)">修改</button>
             <button class="plain" v-if="o.status === 'CREATED' || o.status === 'PREPARING'" @click="cancel(o.id)">取消</button>
           </td>
         </tr>
@@ -41,6 +42,9 @@ import request from '../src/api/request'
 
 const orders = ref<any[]>([])
 const error = ref('')
+const role = localStorage.getItem('role') || ''
+const canAdvance = role === 'KITCHEN' || role === 'ADMIN'
+const canEdit = role === 'RESIDENT' || role === 'ADMIN'
 const form = reactive({
   residentId: 1,
   recipeId: 1,
@@ -78,6 +82,20 @@ async function create() {
 async function advance(id: number, status: string) {
   try {
     await request.post(`/api/order/${id}/advance`, { status })
+    await load()
+  } catch (e: any) {
+    error.value = e.message
+  }
+}
+
+async function editOrder(o: any) {
+  error.value = ''
+  const rid = window.prompt('食谱ID', String(o.recipeId)) || ''
+  if (!rid) return
+  const qty = Number(window.prompt('份数', String(o.quantity)) || 0)
+  const addr = window.prompt('配送地址', o.deliveryAddress || '') || ''
+  try {
+    await request.put(`/api/order/${o.id}`, { recipeId: Number(rid), quantity: qty, deliveryAddress: addr })
     await load()
   } catch (e: any) {
     error.value = e.message

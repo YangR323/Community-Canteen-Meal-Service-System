@@ -1,7 +1,6 @@
 package com.canteen.controller;
 
 import com.canteen.common.R;
-import com.canteen.dto.DietSolveReq;
 import com.canteen.entity.Recipe;
 import com.canteen.service.DietPlanService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,38 +26,56 @@ public class DietRecipeController {
         return R.ok(service.list(status, date));
     }
 
-    @PostMapping("/solve")
-    public R<List<Integer>> solve(@RequestBody DietSolveReq req) {
-        return R.ok(service.solve(req));
-    }
-
     @PostMapping("/generate")
     public R<Recipe> generate(@RequestBody Map<String, Object> body) {
         Long tagId = body.get("tagId") == null ? null : ((Number) body.get("tagId")).longValue();
         LocalDate date = body.get("date") == null ? null : LocalDate.parse(String.valueOf(body.get("date")));
-        String mealType = body.get("mealType") == null ? null : String.valueOf(body.get("mealType"));
-        @SuppressWarnings("unchecked")
-        List<Integer> ids = (List<Integer>) body.get("dishIds");
-        return R.ok(service.generate(tagId, date, mealType, ids));
+        return R.ok(service.generate(tagId, date));
+    }
+
+    @PostMapping("/solve")
+    public R<List<Long>> solve(@RequestBody Map<String, Object> body) {
+        Object raw = body.get("healthTagId");
+        if (raw == null) {
+            raw = body.get("tagId");
+        }
+        Long tagId = raw == null ? null : ((Number) raw).longValue();
+        return R.ok(service.solve(tagId));
+    }
+
+    /** 修改食谱：已发布不允许直接修改。 */
+    @PutMapping("/{id}")
+    public R<Recipe> update(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body,
+                            HttpServletRequest request) {
+        LocalDate date = body == null || body.get("date") == null ? null : LocalDate.parse(String.valueOf(body.get("date")));
+        String opinion = body == null || body.get("opinion") == null ? null : String.valueOf(body.get("opinion"));
+        return R.ok(service.update(id, date, opinion, currentUser(request)));
     }
 
     @PostMapping("/{id}/confirm")
-    public R<Recipe> confirm(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body,
+    public R<Recipe> confirm(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body,
                              HttpServletRequest request) {
-        String by = body == null ? null : body.get("by");
-        if (by == null) {
-            by = String.valueOf(request.getAttribute("currentUser"));
-        }
-        return R.ok(service.confirm(id, by, body == null ? null : body.get("opinion")));
+        String by = body == null || body.get("by") == null ? null : String.valueOf(body.get("by"));
+        String opinion = body == null || body.get("opinion") == null ? null : String.valueOf(body.get("opinion"));
+        return R.ok(service.confirm(id, opinion, by == null ? currentUser(request) : by));
     }
 
     @PostMapping("/{id}/withdraw")
-    public R<Recipe> withdraw(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
-        return R.ok(service.withdraw(id, body == null ? null : body.get("opinion")));
+    public R<Recipe> withdraw(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body,
+                              HttpServletRequest request) {
+        String opinion = body == null || body.get("opinion") == null ? null : String.valueOf(body.get("opinion"));
+        return R.ok(service.revoke(id, opinion, currentUser(request)));
     }
 
     @PostMapping("/{id}/publish")
-    public R<Recipe> publish(@PathVariable Long id) {
-        return R.ok(service.publish(id));
+    public R<Recipe> publish(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body,
+                             HttpServletRequest request) {
+        String opinion = body == null || body.get("opinion") == null ? null : String.valueOf(body.get("opinion"));
+        return R.ok(service.publish(id, opinion, currentUser(request)));
+    }
+
+    private String currentUser(HttpServletRequest request) {
+        Object u = request.getAttribute("currentUser");
+        return u == null ? "system" : String.valueOf(u);
     }
 }

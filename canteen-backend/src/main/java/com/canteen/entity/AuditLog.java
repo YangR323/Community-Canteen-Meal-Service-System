@@ -24,5 +24,9 @@ public class AuditLog {
     private String requestIp;
     private Integer success;
     private String errorMsg;
+    private String remark;
+    private Integer retryCount;
+    private LocalDateTime lastRetryTime;
+    private String retryStatus;
     private LocalDateTime createTime;
 }

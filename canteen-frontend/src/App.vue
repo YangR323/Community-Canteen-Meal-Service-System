@@ -25,6 +25,17 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 const isLogin = computed(() => route.path === '/login')
+const routerRole = localStorage.getItem('role') || ''
+function visible(key: string): boolean {
+  const map: Record<string, string[]> = {
+    base: ['ADMIN', 'NUTRITIONIST', 'RESIDENT', 'KITCHEN'],
+    recipe: ['ADMIN', 'NUTRITIONIST', 'RESIDENT', 'KITCHEN'],
+    order: ['ADMIN', 'KITCHEN', 'RESIDENT', 'NUTRITIONIST'],
+    stats: ['ADMIN', 'KITCHEN'],
+    audit: ['ADMIN']
+  }
+  return (map[key] || []).includes(routerRole)
+}
 const username = computed(() => localStorage.getItem('username') || '')
 const role = computed(() => localStorage.getItem('roleName') || localStorage.getItem('role') || '')
 

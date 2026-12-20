@@ -108,7 +108,9 @@ CREATE TABLE IF NOT EXISTS canteen_order (
   create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
   update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_order_no (order_no),
+  idempotent_key_gen VARCHAR(80) GENERATED ALWAYS AS (IF(idempotent_key = '', NULL, idempotent_key)) STORED COMMENT '幂等键（空值不参与唯一约束）',
   UNIQUE KEY uk_resident_meal (resident_id, meal_date, meal_type),
+  UNIQUE KEY uk_order_idemp (idempotent_key_gen),
   KEY idx_order_meal_summary (meal_date, meal_type, status),
   KEY idx_order_resident (resident_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='订餐与配送表';
@@ -127,6 +129,9 @@ CREATE TABLE IF NOT EXISTS audit_log (
   request_ip VARCHAR(50) DEFAULT '' COMMENT '请求IP',
   success TINYINT(1) DEFAULT 1 COMMENT '是否成功',
   error_msg VARCHAR(255) DEFAULT '' COMMENT '异常信息',
+  retry_count INT DEFAULT 0 COMMENT '已重试次数',
+  last_retry_time DATETIME DEFAULT NULL COMMENT '最近一次重试时间',
+  retry_status VARCHAR(20) DEFAULT '' COMMENT '重试状态：RESOLVED/EXHAUSTED/''',
   create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '操作时间',
   KEY idx_audit_module_time (module, create_time),
   KEY idx_audit_operator (operator)
