@@ -50,17 +50,19 @@ public class DietPlanService {
     private final ResidentMapper residentMapper;
     private final NutritionMapper nutritionMapper;
     private final RuleEngineService ruleEngine;
+    private final com.canteen.mapper.OrderMapper orderMapper;
     private final ForkJoinPool forkJoinPool = new ForkJoinPool();
 
     public DietPlanService(RecipeMapper recipeMapper, DishMapper dishMapper, HealthTagMapper healthTagMapper,
                            ResidentMapper residentMapper, NutritionMapper nutritionMapper,
-                           RuleEngineService ruleEngine) {
+                           RuleEngineService ruleEngine, com.canteen.mapper.OrderMapper orderMapper) {
         this.recipeMapper = recipeMapper;
         this.dishMapper = dishMapper;
         this.healthTagMapper = healthTagMapper;
         this.residentMapper = residentMapper;
         this.nutritionMapper = nutritionMapper;
         this.ruleEngine = ruleEngine;
+        this.orderMapper = orderMapper;
     }
 
     /** 定时任务：按周一生成当周食谱（周一~周五三餐，周六周日仅午餐），已存在则跳过。 */
@@ -347,6 +349,21 @@ public class DietPlanService {
                 "食谱修改：原菜品[" + oldDishes + "] kcal=" + oldKcal + " cost=" + oldCost
                         + " → 新菜品[" + recipe.getDishIds() + "] kcal=" + recipe.getTotalKcal() + " cost=" + recipe.getTotalCost());
         return recipe;
+    }
+
+    /** 删除食谱：已存在订单引用的食谱不允许删除；删除前记录审计。 */
+    @Transactional
+    public void delete(Long id, String operatorName) {
+        Recipe recipe = getRecipe(id);
+        Long refCount = orderMapper.selectCount(new LambdaQueryWrapper<com.canteen.entity.Order>()
+                .eq(com.canteen.entity.Order::getRecipeId, id));
+        if (refCount != null && refCount > 0) {
+            throw new BizException(400, "该食谱已被 " + refCount + " 个订单引用，不能删除");
+        }
+        recipeMapper.deleteById(id);
+        String who = operatorName != null && !operatorName.isBlank() ? operatorName : "system";
+        String detail = "删除食谱：" + recipe.getRecipeName() + "（菜品：" + recipe.getDishIds() + "）";
+        PendingAuditContext.record(id, "Delete", recipe.getStatus(), "DELETED", detail, who, detail);
     }
 
     /** 可用食谱：已发布且目标标签与居民匹配；未指定居民时返回全部已发布。 */

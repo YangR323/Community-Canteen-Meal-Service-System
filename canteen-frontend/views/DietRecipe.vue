@@ -60,6 +60,7 @@
               <button class="plain" v-if="canPublish && r.status === 'CONFIRMED'" @click="openAction(r, 'publish')">发布</button>
               <button class="plain" v-if="canPublish && (r.status === 'CONFIRMED' || r.status === 'PUBLISHED')" @click="openAction(r, 'withdraw')">撤回</button>
               <button class="plain" v-if="canEdit && r.status !== 'PUBLISHED' && r.status !== 'COMPLETED'" @click="startEdit(r)">修改</button>
+              <button class="danger" v-if="canEdit && r.status !== 'PUBLISHED' && r.status !== 'COMPLETED'" @click="startDelete(r)">删除</button>
             </td>
           </tr>
           <tr v-if="editingId === r.id">
@@ -74,15 +75,32 @@
                     <option value="DINNER">晚餐</option>
                   </select>
                 </label>
-                <label class="field">菜品
-                  <select v-model="editForm.dishIds" multiple size="4" class="multi">
-                    <option v-for="d in dishes" :key="d.id" :value="d.id">{{ d.dishName }}（{{ d.unitCost }}元）</option>
-                  </select>
-                </label>
                 <label class="field">修改说明<input v-model="editForm.opinion" placeholder="必填" /></label>
+                <div class="field">
+                  <span>已选菜品（{{ editDishes.length }} 道）</span>
+                  <div class="dish-chips">
+                    <span v-for="d in editDishes" :key="d.id" class="chip">{{ d.dishName }}（{{ d.unitCost }}元）</span>
+                    <span v-if="!editDishes.length" class="muted">未选择菜品</span>
+                  </div>
+                </div>
+                <button class="plain" @click="openDishPicker(r)">修改菜品</button>
+              </div>
+              <div class="row">
+                <span class="summary">总价格：<b>{{ editTotalCost }}</b> 元</span>
+                <span class="summary">总营养成分：热量 {{ editTotalKcal }} kcal，蛋白质 {{ editNutrition.protein }} g，脂肪 {{ editNutrition.fat }} g，碳水 {{ editNutrition.carb }} g，钠 {{ editNutrition.sodium }} mg，纤维 {{ editNutrition.fiber }} g</span>
               </div>
               <div class="row">
                 <button @click="saveEdit(r)">保存</button>
+                <button class="plain" @click="closeInline">取消</button>
+                <span v-if="formError" class="error">{{ formError }}</span>
+              </div>
+            </td>
+          </tr>
+          <tr v-if="deleteTarget && deleteTarget.id === r.id">
+            <td colspan="11" class="edit-cell">
+              <div class="row">
+                <span>确认删除食谱「<b>{{ deleteTarget.recipeName }}</b>」吗？此操作不可恢复。</span>
+                <button class="danger" @click="confirmDelete(deleteTarget)">确认删除</button>
                 <button class="plain" @click="closeInline">取消</button>
                 <span v-if="formError" class="error">{{ formError }}</span>
               </div>
@@ -103,11 +121,45 @@
         <tr v-if="!list.length"><td colspan="11" class="empty">暂无食谱数据</td></tr>
       </tbody>
     </table>
+
+    <div v-if="pickerVisible" class="modal-mask" @click.self="closePicker">
+      <div class="modal">
+        <div class="modal-head">
+          <b>菜品清单（多选）</b>
+          <button class="plain" @click="closePicker">关闭</button>
+        </div>
+        <p class="modal-tip">勾选需要加入食谱的菜品，可多选；下方实时汇总所选菜品的总价格与总营养成分。</p>
+        <div class="dish-list">
+          <label v-for="d in dishes" :key="d.id" class="dish-item">
+            <input type="checkbox" :value="d.id" v-model="pickerSelected" />
+            <span class="dish-name">{{ d.dishName }}</span>
+            <span class="dish-meta">{{ d.category }} · {{ d.unitCost }}元 · {{ nutritionOf(d.id).kcal }} kcal</span>
+            <span class="dish-meta">{{ nutritionOf(d.id).protein }}g 蛋白 / {{ nutritionOf(d.id).fat }}g 脂 / {{ nutritionOf(d.id).carb }}g 碳水 / {{ nutritionOf(d.id).sodium }}mg 钠 / {{ nutritionOf(d.id).fiber }}g 纤维</span>
+          </label>
+          <div v-if="!dishes.length" class="empty">暂无可用菜品</div>
+        </div>
+        <div v-if="pickerTargetTag" class="picker-rule">
+          <span>目标约束：热量 {{ pickerTargetTag.minKcal }}~{{ pickerTargetTag.maxKcal }} kcal，成本上限 {{ pickerTargetTag.maxCost }} 元</span>
+          <span v-if="pickerHint" :class="['picker-hint', pickerOk ? 'ok' : 'bad']">{{ pickerHint }}</span>
+        </div>
+        <div class="picker-summary">
+          <span>已选 {{ pickerSelected.length }} 道</span>
+          <span>总价格：<b>{{ pickerTotalCost }}</b> 元</span>
+          <span>
+            总营养成分：热量 <b>{{ pickerTotalKcal }}</b> kcal，蛋白质 {{ pickerTotals.protein }} g，脂肪 {{ pickerTotals.fat }} g，碳水 {{ pickerTotals.carb }} g，钠 {{ pickerTotals.sodium }} mg，纤维 {{ pickerTotals.fiber }} g
+          </span>
+        </div>
+        <div class="modal-foot">
+          <button @click="confirmPicker" :disabled="!pickerSelected.length">确定选择</button>
+          <button class="plain" @click="closePicker">取消</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import request from '../src/api/request'
 
 const status = ref('')
@@ -134,6 +186,123 @@ const actionType = ref<'confirm' | 'publish' | 'withdraw' | ''>('')
 const actionForm = reactive({ opinion: '' })
 const actionTitle = ref('')
 const actionPlaceholder = ref('')
+const deleteTarget = ref<any>(null)
+const nutritionMap = ref<Record<number, any>>({})
+
+// 菜品多选弹窗
+const pickerVisible = ref(false)
+const pickerTarget = ref<any>(null)
+const pickerSelected = ref<number[]>([])
+const pickerInitial = ref<number[]>([])
+
+const round = (n: number, d = 2) => {
+  const p = Math.pow(10, d)
+  return Math.round((Number(n) || 0) * p) / p
+}
+function nutritionOf(id: number) {
+  const n = nutritionMap.value[id] || {}
+  return {
+    kcal: round(n.kcal || 0),
+    protein: round(n.protein || 0),
+    fat: round(n.fat || 0),
+    carb: round(n.carb || 0),
+    sodium: round(n.sodium || 0),
+    fiber: round(n.fiber || 0)
+  }
+}
+function sumFor(ids: number[]) {
+  const total = { price: 0, kcal: 0, protein: 0, fat: 0, carb: 0, sodium: 0, fiber: 0 }
+  let count = 0
+  for (const id of new Set(ids)) {
+    const d = dishes.value.find((x) => Number(x.id) === Number(id))
+    if (!d) continue
+    count++
+    total.price += Number(d.unitCost) || 0
+    const n = nutritionMap.value[Number(id)] || {}
+    total.kcal += Number(n.kcal) || 0
+    total.protein += Number(n.protein) || 0
+    total.fat += Number(n.fat) || 0
+    total.carb += Number(n.carb) || 0
+    total.sodium += Number(n.sodium) || 0
+    total.fiber += Number(n.fiber) || 0
+  }
+  total.price = round(total.price)
+  total.kcal = round(total.kcal)
+  total.protein = round(total.protein)
+  total.fat = round(total.fat)
+  total.carb = round(total.carb)
+  total.sodium = round(total.sodium)
+  total.fiber = round(total.fiber)
+  return { ...total, count }
+}
+
+const editDishes = computed(() => editForm.dishIds.map((id: number) => dishes.value.find((d) => Number(d.id) === Number(id))).filter(Boolean))
+const editSummary = computed(() => sumFor(editForm.dishIds))
+const editTotalCost = computed(() => editSummary.value.price)
+const editTotalKcal = computed(() => editSummary.value.kcal)
+const editNutrition = computed(() => editSummary.value)
+
+const pickerTotal = computed(() => sumFor(pickerSelected.value))
+const pickerTotalCost = computed(() => pickerTotal.value.price)
+const pickerTotalKcal = computed(() => pickerTotal.value.kcal)
+const pickerTotals = computed(() => pickerTotal.value)
+const pickerTargetTag = computed(() => {
+  const id = pickerTarget.value?.targetTagId
+  return tags.value.find((t) => t.id === id) || null
+})
+const pickerHint = computed(() => {
+  const t = pickerTargetTag.value
+  if (!t || !pickerSelected.value.length) return ''
+  const s = pickerTotal.value
+  const bad: string[] = []
+  if (t.minKcal != null && s.kcal < Number(t.minKcal)) bad.push('热量低于下限 ' + t.minKcal)
+  if (t.maxKcal != null && s.kcal > Number(t.maxKcal)) bad.push('热量超过上限 ' + t.maxKcal)
+  if (t.maxCost != null && s.price > Number(t.maxCost)) bad.push('成本超过上限 ' + t.maxCost)
+  return bad.length ? '超出约束：' + bad.join('；') : '满足该健康标签的热量与成本约束'
+})
+const pickerOk = computed(() => {
+  const t = pickerTargetTag.value
+  if (!t) return true
+  const s = pickerTotal.value
+  return !((t.minKcal != null && s.kcal < Number(t.minKcal)) || (t.maxKcal != null && s.kcal > Number(t.maxKcal)) || (t.maxCost != null && s.price > Number(t.maxCost)))
+})
+
+function openDishPicker(r: any) {
+  pickerTarget.value = r
+  pickerSelected.value = [...editForm.dishIds].map(Number)
+  pickerInitial.value = [...pickerSelected.value]
+  pickerVisible.value = true
+}
+function closePicker() {
+  pickerVisible.value = false
+}
+function confirmPicker() {
+  if (!pickerSelected.value.length) {
+    formError.value = '请至少选择一个菜品'
+    return
+  }
+  editForm.dishIds = dishes.value.filter((d) => pickerSelected.value.includes(d.id)).map((d) => d.id)
+  pickerVisible.value = false
+}
+
+function startDelete(r: any) {
+  closeInline()
+  message.value = ''
+  deleteTarget.value = r
+}
+
+async function confirmDelete(r: any) {
+  formError.value = ''
+  message.value = ''
+  try {
+    await request.delete(`/api/recipe/${r.id}`)
+    message.value = '食谱已删除'
+    closeInline()
+    await load()
+  } catch (e: any) {
+    formError.value = e.message
+  }
+}
 
 function statusName(s: string) {
   return ({ WAIT_CONFIRM: '待确认', CONFIRMED: '已确认', PUBLISHED: '已发布', WITHDRAWN: '已撤回', REVOKED: '已撤回', COMPLETED: '已完成' } as Record<string, string>)[s] || s
@@ -151,12 +320,18 @@ function dishNames(ids: any) {
 
 async function loadDict() {
   try {
-    const [t, d]: any[] = await Promise.all([
+    const [t, d, n]: any[] = await Promise.all([
       request.get('/api/base/tags'),
-      request.get('/api/base/dishes', { params: { status: 1 } })
+      request.get('/api/base/dishes', { params: { status: 1 } }),
+      request.get('/api/base/nutrition')
     ])
     tags.value = (t.data?.list || []).filter((x: any) => x.status === 1)
     dishes.value = d.data?.list || []
+    const map: Record<number, any> = {}
+    for (const item of n.data || []) {
+      map[Number(item.dishId)] = item
+    }
+    nutritionMap.value = map
     if (!tagId.value && tags.value.length) tagId.value = tags.value[0].id
   } catch (e: any) {
     error.value = e.message
@@ -177,7 +352,9 @@ function closeInline() {
   editingId.value = null
   actionTarget.value = null
   actionType.value = ''
+  deleteTarget.value = null
   formError.value = ''
+  pickerVisible.value = false
 }
 
 async function solve() {
@@ -246,7 +423,9 @@ async function submitAction() {
 
 function startEdit(r: any) {
   actionTarget.value = null
+  deleteTarget.value = null
   formError.value = ''
+  message.value = ''
   editingId.value = r.id
   editForm.recipeName = r.recipeName || ''
   editForm.mealDate = r.mealDate || ''
@@ -296,4 +475,25 @@ onMounted(async () => {
 .message { color: #1e8449; font-size: 13px; }
 .empty { text-align: center; color: #999; padding: 20px; }
 .edit-cell { background: #f7fafd; padding: 12px 16px; }
+.edit-cell .row { flex-wrap: wrap; gap: 10px; }
+.dish-chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 420px; }
+.muted { color: #999; font-size: 12px; }
+.summary { font-size: 13px; color: #333; }
+.danger { background: #c0392b; }
+.danger:hover { background: #a53024; }
+.modal-mask { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+.modal { background: #fff; border-radius: 8px; width: min(900px, 92vw); max-height: 88vh; display: flex; flex-direction: column; padding: 16px 20px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25); }
+.modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 15px; color: #1f4e79; }
+.modal-tip { font-size: 12px; color: #666; margin: 0 0 10px; }
+.dish-list { overflow-y: auto; border: 1px solid #e3e8ee; border-radius: 6px; flex: 1; min-height: 120px; }
+.dish-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #eef1f5; cursor: pointer; font-size: 13px; }
+.dish-item:hover { background: #f7fafd; }
+.dish-name { min-width: 130px; font-weight: 600; color: #222; }
+.dish-meta { color: #666; font-size: 12px; }
+.picker-rule { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 10px; font-size: 12px; color: #555; }
+.picker-hint { padding: 2px 8px; border-radius: 10px; }
+.picker-hint.ok { background: #e8f6ee; color: #1e8449; }
+.picker-hint.bad { background: #fbe9e7; color: #c0392b; }
+.picker-summary { background: #f7fafd; border: 1px solid #e3e8ee; border-radius: 6px; padding: 10px 12px; margin-top: 10px; display: flex; flex-wrap: wrap; gap: 20px; font-size: 13px; color: #333; }
+.modal-foot { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; }
 </style>

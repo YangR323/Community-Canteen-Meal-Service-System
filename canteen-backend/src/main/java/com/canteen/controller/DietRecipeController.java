@@ -35,15 +35,7 @@ public class DietRecipeController {
         Long tagId = body.get("tagId") == null ? null : ((Number) body.get("tagId")).longValue();
         LocalDate date = body.get("date") == null ? null : LocalDate.parse(String.valueOf(body.get("date")));
         String mealType = body.get("mealType") == null ? null : String.valueOf(body.get("mealType"));
-        List<Long> dishIds = new ArrayList<>();
-        Object rawDishIds = body.get("dishIds");
-        if (rawDishIds instanceof List<?> list) {
-            for (Object o : list) {
-                if (o != null) {
-                    dishIds.add(((Number) o).longValue());
-                }
-            }
-        }
+        List<Long> dishIds = parseDishIds(body.get("dishIds"));
         return R.ok(service.generate(tagId, date, mealType, dishIds));
     }
 
@@ -66,15 +58,39 @@ public class DietRecipeController {
         String opinion = body == null || body.get("opinion") == null ? null : String.valueOf(body.get("opinion"));
         String recipeName = body == null || body.get("recipeName") == null ? null : String.valueOf(body.get("recipeName"));
         String mealType = body == null || body.get("mealType") == null ? null : String.valueOf(body.get("mealType"));
-        List<Long> dishIds = new ArrayList<>();
-        if (body != null && body.get("dishIds") instanceof List<?> list) {
+        List<Long> dishIds = body == null ? new ArrayList<>() : parseDishIds(body.get("dishIds"));
+        return R.ok(service.update(id, date != null ? date : mealDate, opinion, currentUser(request), recipeName, mealType, dishIds));
+    }
+
+    /** 兼容数组 [1,2] 与逗号分隔字符串 "1,2" 两种菜品ID入参。 */
+    private List<Long> parseDishIds(Object raw) {
+        List<Long> ids = new ArrayList<>();
+        if (raw == null) {
+            return ids;
+        }
+        if (raw instanceof List<?> list) {
             for (Object o : list) {
-                if (o != null) {
-                    dishIds.add(((Number) o).longValue());
+                if (o instanceof Number n) {
+                    ids.add(n.longValue());
+                } else if (o != null && !String.valueOf(o).isBlank()) {
+                    ids.add(Long.parseLong(String.valueOf(o).trim()));
+                }
+            }
+        } else if (raw instanceof String s) {
+            for (String p : s.split(",")) {
+                if (!p.isBlank()) {
+                    ids.add(Long.parseLong(p.trim()));
                 }
             }
         }
-        return R.ok(service.update(id, date != null ? date : mealDate, opinion, currentUser(request), recipeName, mealType, dishIds));
+        return ids;
+    }
+
+    /** 删除食谱：存在有效订单引用时禁止删除。 */
+    @DeleteMapping("/{id}")
+    public R<Void> delete(@PathVariable Long id, HttpServletRequest request) {
+        service.delete(id, currentUser(request));
+        return R.ok();
     }
 
     @PostMapping("/{id}/confirm")
