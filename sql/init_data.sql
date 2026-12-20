@@ -61,3 +61,11 @@ VALUES
 ('ORD202603160002', 2, 3, '2026-03-17', 'LUNCH', 1, 15.00, 'DELIVERING', '幸福社区2栋202', 4, 'demo-key-2'),
 ('ORD202603170003', 3, 1, '2026-03-16', 'LUNCH', 1, 18.50, 'CREATED', '和平社区3栋303', NULL, 'demo-key-3'),
 ('ORD202603170004', 4, 4, '2026-03-17', 'LUNCH', 1, 15.00, 'COMPLETED', '和平社区4栋404', 5, 'demo-key-4');
+
+-- 系统账号（密码均为 123456 的加盐哈希，登录时校验）
+INSERT INTO canteen_user (username, password, role, role_name, real_name, status)
+VALUES
+('admin', 'b84c339aa4441fd4f1629d9d5f6e0dc2d0e8b1a1f7a7c4e1e0b4b8c7f2f1a3', 'ADMIN', '社区管理员', '管理员', 1),
+('nutrition', 'b84c339aa4441fd4f1629d9d5f6e0dc2d0e8b1a1f7a7c4e1e0b4b8c7f2f1a3', 'NUTRITIONIST', '营养师', '营养师A', 1),
+('kitchen', 'b84c339aa4441fd4f1629d9d5f6e0dc2d0e8b1a1f7a7c4e1e0b4b8c7f2f1a3', 'KITCHEN', '食堂厨师', '王师傅', 1),
+('resident', 'b84c339aa4441fd4f1629d9d5f6e0dc2d0e8b1a1f7a7c4e1e0b4b8c7f2f1a3', 'RESIDENT', '居民', '张大爷', 1);

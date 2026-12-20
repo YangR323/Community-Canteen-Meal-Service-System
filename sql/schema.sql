@@ -131,3 +131,17 @@ CREATE TABLE IF NOT EXISTS audit_log (
   KEY idx_audit_module_time (module, create_time),
   KEY idx_audit_operator (operator)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='关键操作审计日志表';
+
+-- 8. 系统用户表（四角色账号，密码为加盐 SHA-256 哈希）
+CREATE TABLE IF NOT EXISTS canteen_user (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '主键',
+  username VARCHAR(50) NOT NULL COMMENT '登录账号',
+  password VARCHAR(128) NOT NULL COMMENT '密码哈希（盐+SHA-256）',
+  role VARCHAR(30) NOT NULL COMMENT '角色：ADMIN/NUTRITIONIST/KITCHEN/RESIDENT',
+  role_name VARCHAR(50) DEFAULT '' COMMENT '角色名称',
+  real_name VARCHAR(50) DEFAULT '' COMMENT '姓名',
+  status TINYINT(1) DEFAULT 1 COMMENT '状态 1启用0停用',
+  create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+  update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_user_username (username)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统用户表';
