@@ -7,7 +7,7 @@
       <button @click="load">查询</button>
       <button @click="resetFilter">重置</button>
       <button class="plain" @click="startCreate">新增{{ currentLabel }}</button>
-      <button class="plain" @click="batchAdd">批量导入示例</button>
+      <button class="plain" @click="openImport">批量导入</button>
     </div>
 
     <div class="tabs">
@@ -272,11 +272,13 @@
       </table>
     </template>
   </div>
+  <ImportModal v-if="importVisible" :type="tab" :label="currentLabel" @close="importVisible = false" @imported="onImported" />
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import request from '../src/api/request'
+import ImportModal from './ImportModal.vue'
 
 const tabs = [
   { key: 'resident', label: '居民档案' },
@@ -292,6 +294,7 @@ const message = ref('')
 const formError = ref('')
 const editingKey = ref('')
 const form = reactive<any>({})
+const importVisible = ref(false)
 
 const residents = ref<any[]>([])
 const tags = ref<any[]>([])
@@ -580,18 +583,19 @@ async function saveNutrition(dishId: number) {
   }
 }
 
-async function batchAdd() {
+function openImport() {
   error.value = ''
   message.value = ''
+  importVisible.value = true
+}
+
+async function onImported(count: number) {
   try {
-    const res: any = await request.post('/api/base/residents/batch', [
-      { name: '测试居民A', phone: '13900000001', orgName: '幸福社区', healthTagIds: '1', tabooFoods: '', dailyBudget: 30 },
-      { name: '测试居民B', phone: '13900000002', orgName: '和平社区', healthTagIds: '2', tabooFoods: '海鲜', dailyBudget: 25 }
-    ])
-    message.value = '批量导入完成'
+    const msg = `批量导入成功 ${count} 条${currentLabel.value}数据`
     await load()
+    message.value = msg
   } catch (e: any) {
-    error.value = e.message
+    message.value = `批量导入成功`
   }
 }
 
