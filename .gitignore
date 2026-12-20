@@ -26,4 +26,4 @@ Thumbs.db
 # ===== Env / 临时文件 =====
 .env.local
 *.tmp
-*.bak
+*.bak.tmp_*
