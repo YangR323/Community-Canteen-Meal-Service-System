@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -25,6 +26,7 @@ public class AuthService {
     private static final String SECRET = "canteen-diet-jwt-secret-2026";
 
     private final CanteenUserMapper userMapper;
+    private final PermissionService permissionService;
 
     public Map<String, Object> login(String username, String password) {
         if (username == null || password == null) {
@@ -37,12 +39,41 @@ public class AuthService {
         if (user.getStatus() == null || user.getStatus() != 1) {
             throw new BizException(403, "账号已停用，请联系管理员");
         }
-        return Map.of(
-                "token", sign(username),
-                "username", username,
-                "roleName", roleName(user.getRole()),
-                "role", user.getRole(),
-                "realName", user.getRealName() == null ? "" : user.getRealName());
+        return userInfo(user, sign(username));
+    }
+
+    /** 当前会话的角色与权限始终以数据库中的账号状态和角色为准。 */
+    public Map<String, Object> currentUser(String token) {
+        CanteenUser user = parseToken(token);
+        if (user == null) {
+            throw new BizException(401, "未登录或登录已过期");
+        }
+        return userInfo(user, null);
+    }
+
+    public String getHome(CanteenUser user) {
+        return permissionService.home(user.getRole());
+    }
+
+    public List<String> getPermissions(CanteenUser user) {
+        return permissionService.permissions(user.getRole());
+    }
+
+    private Map<String, Object> userInfo(CanteenUser user, String token) {
+        String role = user.getRole();
+        Map<String, Object> info = new java.util.LinkedHashMap<>();
+        info.put("userId", user.getId());
+        info.put("token", token);
+        info.put("username", user.getUsername());
+        info.put("realName", user.getRealName() == null ? "" : user.getRealName());
+        info.put("roleName", roleName(role));
+        info.put("role", role);
+        info.put("permissions", permissionService.permissions(role));
+        info.put("home", permissionService.home(role));
+        if (token == null) {
+            info.remove("token");
+        }
+        return info;
     }
 
     public CanteenUser findByUsername(String username) {
