@@ -5,6 +5,7 @@ import com.canteen.common.R;
 import com.canteen.dto.OrderReq;
 import com.canteen.entity.Order;
 import com.canteen.service.OrderService;
+import com.canteen.service.ReviewService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -21,6 +22,7 @@ import java.util.Objects;
 public class OrderKitchenController {
 
     private final OrderService service;
+    private final ReviewService reviewService;
 
     @GetMapping
     public R<List<Order>> list(@RequestParam(required = false) String status,
@@ -34,7 +36,7 @@ public class OrderKitchenController {
             if (own == null) {
                 return R.ok(List.of());
             }
-            return R.ok(service.list(status, mealDate, own));
+            return R.ok(reviewService.decorateForResident(service.list(status, mealDate, own), own));
         }
         return R.ok(service.list(status, mealDate, residentId));
     }

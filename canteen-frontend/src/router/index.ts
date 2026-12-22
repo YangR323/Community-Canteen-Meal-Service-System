@@ -9,6 +9,7 @@ const routes = [
   { path: '/recipe', component: () => import('../../views/DietRecipe.vue'), meta: { permission: 'page:recipe:view' } },
   { path: '/order', component: () => import('../../views/OrderMeal.vue'), meta: { permission: 'page:order' } },
   { path: '/stats', component: () => import('../../views/DashboardStat.vue'), meta: { permission: 'page:stats' } },
+  { path: '/reviews', component: () => import('../../views/ReviewManage.vue'), meta: { permission: 'page:reviews' } },
   { path: '/audit', component: () => import('../../views/AuditManage.vue'), meta: { permission: 'page:audit' } },
   { path: '/users', component: () => import('../../views/UserManage.vue'), meta: { permission: 'page:users' } }
 ]

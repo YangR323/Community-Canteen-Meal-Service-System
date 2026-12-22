@@ -259,6 +259,70 @@
         </div>
       </section>
 
+      <section class="card satisfaction-card">
+        <div class="section-head satisfaction-head">
+          <div>
+            <h4>居民满意度</h4>
+            <p>统计当前筛选范围内有效订单的居民评价，已取消订单不计入；分项均分只计算实际填写该项的评价。</p>
+          </div>
+          <button type="button" class="plain satisfaction-link" @click="goReviews()">进入满意度管理</button>
+        </div>
+        <div v-if="!satisfaction.reviewCount" class="empty-box small">
+          所选范围内暂无居民评价。订单送达后居民可在“订餐厨房”评价，管理员可在“评价管理”查看与跟进差评。
+        </div>
+        <template v-else>
+          <div class="sat-overview">
+            <div class="sat-score-block">
+              <span class="sat-kicker">平均总体满意度</span>
+              <div class="sat-main"><strong>{{ fmtScore(satisfaction.averageScore) }}</strong><span>/ 5 分</span></div>
+              <RatingStars :model-value="Number(satisfaction.averageScore || 0)" readonly precision size="lg" />
+              <p class="sat-meta">已评价 {{ fmtInt(satisfaction.reviewCount) }} 条 · 参评率 {{ fmtPct(satisfaction.participationRate) }}</p>
+              <p v-if="latestReviewAt" class="sat-latest">最近评价：{{ latestReviewAt }}</p>
+            </div>
+            <div class="sat-dimension-grid">
+              <div v-for="d in satisfactionDimensions" :key="d.key" class="sat-dimension">
+                <div class="sat-dimension-head"><span>{{ d.label }}</span><strong>{{ d.count ? fmtScore(d.averageScore) : '—' }}</strong></div>
+                <div class="sat-bar"><span :style="{ width: satBarWidth(d.averageScore) }"></span></div>
+                <small>{{ d.count ? `${fmtInt(d.count)} 条有效评分` : '暂未评分' }}</small>
+              </div>
+            </div>
+            <div class="sat-quality">
+              <div class="sat-quality-title">评价结构与处理进度</div>
+              <div class="sat-quality-row good"><span>好评（4–5 星）</span><strong>{{ fmtPct(satisfaction.positiveRate) }}</strong><small>{{ fmtInt(satisfaction.positiveCount) }} 条</small></div>
+              <div class="sat-quality-row neutral"><span>一般（3 星）</span><strong>{{ fmtInt(satisfaction.neutralCount) }}</strong><small>不计入差评</small></div>
+              <div class="sat-quality-row bad"><span>差评（1–2 星）</span><strong>{{ fmtPct(satisfaction.negativeRate) }}</strong><small>{{ fmtInt(satisfaction.negativeCount) }} 条</small></div>
+              <div class="sat-quality-row pending"><span>待处理差评</span><strong>{{ fmtInt(satisfaction.negativePendingCount) }}</strong><small>待管理员跟进</small></div>
+              <div class="sat-quality-row resolved"><span>已处理 / 无需处理</span><strong>{{ fmtInt(Math.max(0, Number(satisfaction.negativeCount || 0) - Number(satisfaction.negativeOpenCount || 0))) }}</strong><small>差评已闭环</small></div>
+            </div>
+          </div>
+
+          <div v-if="negativeReviews.length" class="sat-negative-block">
+            <div class="sat-negative-head">
+              <div><h5>低分评价跟进</h5><p>优先展示待处理、跟进中的差评；当前范围内共有 {{ fmtInt(satisfaction.negativeCount) }} 条差评。</p></div>
+              <button type="button" class="plain small-link" @click="goReviews()">全部评价</button>
+            </div>
+            <div class="neg-list">
+              <div v-for="r in negativeReviews" :key="r.id" class="neg-item">
+                <div class="neg-top">
+                  <div class="neg-info">
+                    <RatingStars :model-value="r.overallScore" readonly size="sm" />
+                    <strong>{{ r.overallScore }} 星</strong>
+                    <span class="sat-status" :class="satStatusClass(r.handlingStatus)">{{ r.handlingStatusLabel }}</span>
+                    <span v-if="r.anonymous" class="sat-anon">匿名评价</span>
+                    <time>{{ r.createdAt }}</time>
+                  </div>
+                  <button type="button" class="plain small-link" @click="goReviews(r.id)">{{ r.handlingStatus === 'PENDING' ? '去跟进' : '查看详情' }}</button>
+                </div>
+                <p class="neg-comment">{{ r.comment || '居民未填写文字反馈' }}</p>
+                <div v-if="r.tags && r.tags.length" class="neg-tags">
+                  <span v-for="t in r.tags" :key="t.code" :class="{ negative: t.sentiment === 'NEGATIVE' }">{{ t.label }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+      </section>
+
       <section class="card base-card">
         <div class="section-head">
           <div><h4>基础数据概览</h4><p>当前基础档案快照，不受上方订单日期、社区、人群筛选影响。</p></div>
@@ -346,8 +410,12 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import request from '../src/api/request'
 import { can } from '../src/auth'
+import RatingStars from '../src/components/RatingStars.vue'
+
+const router = useRouter()
 
 function localDate(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -410,7 +478,7 @@ function pctWidth(v: any) {
   return `${Math.max(0, Math.min(100, Number(v || 0) * 100)).toFixed(2)}%`
 }
 function statusColor(status: string) {
-  return ({ CREATED: '#d79a3c', PREPARING: '#3f81bd', DELIVERING: '#7969c7', COMPLETED: '#2f9e79', CANCELED: '#c65d5d' } as Record<string, string>)[status] || '#a0aec0'
+  return ({ CREATED: '#d79a3c', PREPARING: '#3f81bd', DELIVERING: '#7969c7', DELIVERED: '#4c9aa5', COMPLETED: '#2f9e79', CANCELED: '#c65d5d' } as Record<string, string>)[status] || '#a0aec0'
 }
 function recipeColor(status: string) {
   return ({ DRAFT: '#a0aec0', WAIT_CONFIRM: '#d79a3c', CONFIRMED: '#3f81bd', PUBLISHED: '#2f9e79', REVOKED: '#c65d5d' } as Record<string, string>)[status] || '#a0aec0'
@@ -465,6 +533,36 @@ const nutrientItems = computed(() => {
     { label: '膳食纤维', value: fmt(n.fiber), unit: 'g' }
   ]
 })
+
+const satisfaction = computed<any>(() => dash.value?.satisfaction || {})
+const satisfactionDimensions = computed<any[]>(() => {
+  const sub = satisfaction.value.subScores || {}
+  return ['taste', 'portion', 'freshness', 'service'].map(k => sub[k]).filter(Boolean)
+})
+const latestReviewAt = computed(() => satisfaction.value.recent?.[0]?.createdAt || satisfaction.value.details?.[0]?.createdAt || '')
+const negativeReviews = computed<any[]>(() => {
+  const order: Record<string, number> = { PENDING: 0, IN_PROGRESS: 1, RESOLVED: 2, CLOSED: 3 }
+  return [...(satisfaction.value.details || [])]
+    .filter((r: any) => r.negative)
+    .sort((a: any, b: any) => {
+      const rank = (order[a.handlingStatus] ?? 9) - (order[b.handlingStatus] ?? 9)
+      return rank !== 0 ? rank : String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+    })
+    .slice(0, 6)
+})
+
+function fmtScore(v: any) {
+  return v === null || v === undefined ? '—' : Number(v).toFixed(2)
+}
+function satBarWidth(v: any) {
+  return `${Math.max(0, Math.min(100, Number(v || 0) / 5 * 100)).toFixed(1)}%`
+}
+function satStatusClass(code: string) {
+  return ({ PENDING: 'pending', IN_PROGRESS: 'progress', RESOLVED: 'resolved', CLOSED: 'closed' } as Record<string, string>)[code] || 'neutral'
+}
+function goReviews(reviewId?: number) {
+  router.push({ path: '/reviews', query: reviewId ? { reviewId: String(reviewId) } : {} })
+}
 
 const trendChart = computed(() => {
   const rows = dailyTrend.value
@@ -715,6 +813,54 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .nutrient-value { color: #205263; font-size: 21px; font-weight: 600; line-height: 1.1; }
 .nutrient-value small { color: #7793a0; font-size: 11px; font-weight: 400; margin-left: 4px; }
 
+.satisfaction-head { align-items: flex-start; gap: 16px; margin-bottom: 14px; }
+.satisfaction-link { flex: none; white-space: nowrap; padding: 7px 12px; }
+.sat-overview { display: grid; grid-template-columns: 220px minmax(0, 1fr) minmax(270px, .9fr); gap: 22px; align-items: stretch; }
+.sat-score-block { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; padding: 14px 16px; border: 1px solid #e1ecf4; border-radius: 8px; background: #f5f9fc; }
+.sat-kicker { color: #67839a; font-size: 12px; }
+.sat-main { display: flex; align-items: baseline; gap: 5px; color: #7a90a4; font-size: 13px; }
+.sat-main strong { color: #1e5274; font-size: 38px; font-weight: 650; line-height: 1.05; }
+.sat-meta { color: #567189; font-size: 12px; line-height: 1.55; }
+.sat-latest { color: #8799aa; font-size: 11px; line-height: 1.5; }
+.sat-dimension-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; align-content: center; }
+.sat-dimension { min-width: 0; }
+.sat-dimension-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; color: #48657e; font-size: 13px; }
+.sat-dimension-head strong { color: #1f587d; font-size: 14px; }
+.sat-bar { height: 6px; border-radius: 99px; background: #ebf1f6; overflow: hidden; margin: 7px 0 5px; }
+.sat-bar span { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #4b8dc0, #3ca797); transition: width .25s ease; }
+.sat-dimension small { color: #8797a8; font-size: 11px; }
+.sat-quality { display: flex; flex-direction: column; gap: 6px; padding: 11px 14px; border: 1px solid #e6edf3; border-radius: 8px; background: #f8fafc; }
+.sat-quality-title { color: #36566f; font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+.sat-quality-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 72px; align-items: center; gap: 8px; color: #647b90; font-size: 12px; }
+.sat-quality-row strong { color: #36566f; font-size: 13px; text-align: right; }
+.sat-quality-row small { color: #8798a9; font-size: 11px; text-align: right; }
+.sat-quality-row.good strong { color: #218162; }
+.sat-quality-row.bad strong { color: #b64d42; }
+.sat-quality-row.pending strong { color: #b16d17; }
+.sat-quality-row.resolved strong { color: #267664; }
+.sat-quality-row.neutral strong { color: #677c91; }
+.sat-negative-block { border-top: 1px solid #eaf0f5; margin-top: 18px; padding-top: 15px; }
+.sat-negative-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.sat-negative-head h5 { margin: 0 0 3px; font-size: 14px; color: #31526d; }
+.sat-negative-head p { color: #8194a6; font-size: 12px; margin: 0; }
+.small-link { flex: none; white-space: nowrap; padding: 5px 9px; font-size: 12px; }
+.neg-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.neg-item { min-width: 0; border: 1px solid #e4edf4; border-left: 3px solid #da8b7e; border-radius: 6px; background: #fffdfc; padding: 10px 12px; }
+.neg-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.neg-info { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 7px; min-width: 0; }
+.neg-info strong { color: #9f493e; font-size: 13px; }
+.neg-info time { color: #92a1b0; font-size: 11px; white-space: nowrap; }
+.sat-status { display: inline-flex; border-radius: 99px; padding: 2px 7px; font-size: 11px; white-space: nowrap; background: #eef2f5; color: #61788d; }
+.sat-status.pending { background: #fff0df; color: #a35e15; }
+.sat-status.progress { background: #e6f1fb; color: #256c9e; }
+.sat-status.resolved { background: #e7f6ef; color: #237b5d; }
+.sat-status.closed, .sat-status.neutral { background: #edf1f4; color: #6f8192; }
+.sat-anon { border-radius: 4px; padding: 1px 5px; font-size: 11px; color: #2c7c81; background: #e8f6f4; }
+.neg-comment { margin: 7px 0 5px; color: #425d74; font-size: 13px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.neg-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.neg-tags span { border-radius: 99px; padding: 1px 7px; font-size: 11px; color: #377669; background: #eff8f5; border: 1px solid #d2eae1; }
+.neg-tags span.negative { color: #a65042; background: #fff3ef; border-color: #f1d7cf; }
+
 .base-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
 .base-tile { padding: 14px 15px; background: #f7fafc; border: 1px solid #e8eef4; border-radius: 6px; }
 .base-tile > span { display: block; font-size: 12px; color: #6b8096; margin-bottom: 6px; }
@@ -750,6 +896,8 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   .sim-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .nutrition-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .base-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sat-overview { grid-template-columns: 220px minmax(0, 1fr); }
+  .sat-quality { grid-column: 1 / -1; }
 }
 @media (max-width: 680px) {
   .filter-actions { margin-left: 0; }
@@ -758,6 +906,10 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   .nutrition-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sim-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .legend { display: none; }
+  .satisfaction-head, .sat-negative-head { flex-direction: column; align-items: flex-start; }
+  .sat-overview { grid-template-columns: 1fr; }
+  .sat-dimension-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .neg-list { grid-template-columns: 1fr; }
 }
 @media print {
   .no-print, .filter-card { display: none !important; }

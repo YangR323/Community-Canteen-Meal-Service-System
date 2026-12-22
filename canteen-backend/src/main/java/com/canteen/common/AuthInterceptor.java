@@ -110,6 +110,19 @@ public class AuthInterceptor implements HandlerInterceptor {
                 }
             }
         }
+        // 满意度评价：居民仅提交本人评价/看本人评价/看选项；管理员看列表、处理差评；其他角色不可访问
+        if (uri.startsWith("/api/reviews")) {
+            if (!"ADMIN".equals(role)) {
+                if ("RESIDENT".equals(role)) {
+                    boolean residentAllowed = ("GET".equals(method)
+                            && (uri.equals("/api/reviews/options") || uri.equals("/api/reviews/mine")))
+                            || ("POST".equals(method) && uri.matches("^/api/reviews/?$"));
+                    if (!residentAllowed) throw new BizException(403, "无权访问该评价功能");
+                } else {
+                    throw new BizException(403, "无权访问满意度评价管理");
+                }
+            }
+        }
         return true;
     }
 }

@@ -261,11 +261,22 @@ public class OrderService {
         Map<String, String> flow = Map.of(
                 "CREATED", "PREPARING",
                 "PREPARING", "DELIVERING",
-                "DELIVERING", "COMPLETED");
+                "DELIVERING", "DELIVERED",
+                "DELIVERED", "COMPLETED");
         if (status == null || !status.equals(flow.get(before))) {
             throw new BizException(400, "订单状态不能从 " + before + " 变更为 " + status);
         }
         order.setStatus(status);
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        if ("DELIVERED".equals(status)) {
+            if (order.getDeliveredAt() == null) order.setDeliveredAt(now);
+            if (order.getReviewDeadline() == null) order.setReviewDeadline(now.plusDays(7));
+        } else if ("COMPLETED".equals(status)) {
+            if (order.getDeliveredAt() == null) order.setDeliveredAt(now);
+            if (order.getCompletedAt() == null) order.setCompletedAt(now);
+            // 极端数据兜底：直接处于已完成但无截止时间的订单仍从首次完成起给7天；历史订单不会被推进方法触碰。
+            if (order.getReviewDeadline() == null) order.setReviewDeadline(now.plusDays(7));
+        }
         int updated;
         try {
             updated = orderMapper.updateById(order);

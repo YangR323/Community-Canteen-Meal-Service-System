@@ -46,7 +46,7 @@ import java.util.Set;
 public class DashboardStatService {
 
     private static final List<String> MEAL_CODES = List.of("BREAKFAST", "LUNCH", "DINNER");
-    private static final List<String> ORDER_CODES = List.of("CREATED", "PREPARING", "DELIVERING", "COMPLETED", "CANCELED");
+    private static final List<String> ORDER_CODES = List.of("CREATED", "PREPARING", "DELIVERING", "DELIVERED", "COMPLETED", "CANCELED");
     private static final List<String> RECIPE_CODES = List.of("DRAFT", "WAIT_CONFIRM", "CONFIRMED", "PUBLISHED", "REVOKED");
     private static final String UNGROUPED = "未分组";
     private static final String UNTAGGED = "未指定";
@@ -58,6 +58,7 @@ public class DashboardStatService {
     private final DishMapper dishMapper;
     private final HealthTagMapper healthTagMapper;
     private final NutritionMapper nutritionMapper;
+    private final ReviewService reviewService;
 
     public Map<String, Object> dashboard(LocalDate startDate, LocalDate endDate,
                                          String mealType, String orgName, Long healthTagId) {
@@ -185,6 +186,7 @@ public class DashboardStatService {
         result.put("healthTagStats", healthTagStats);
         result.put("dishStats", dishStats);
         result.put("baseData", baseData);
+        result.put("satisfaction", reviewService.satisfactionStats(valid, residentMap, startDate, endDate));
         return result;
     }
 
@@ -505,6 +507,8 @@ public class DashboardStatService {
         rows.add(Arrays.asList("平均膳食纤维（g/份）", nutrition.get("fiber")));
         sheets.add(sheet("营养概览", List.of("指标", "数值"), rows));
 
+        sheets.addAll(reviewService.satisfactionSheets(map(data.get("satisfaction"))));
+
         Map<String, Object> base = map(data.get("baseData"));
         rows = new ArrayList<>();
         rows.add(Arrays.asList("居民档案总数", base.get("residentTotal")));
@@ -626,6 +630,7 @@ public class DashboardStatService {
             case "CREATED" -> "已创建";
             case "PREPARING" -> "备餐中";
             case "DELIVERING" -> "配送中";
+            case "DELIVERED" -> "已送达";
             case "COMPLETED" -> "已完成";
             case "CANCELED" -> "已取消";
             default -> code;

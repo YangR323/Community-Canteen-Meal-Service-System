@@ -31,6 +31,8 @@ public class AuditAspect {
             + " || execution(* com.canteen.service.RetryAuditService.retry*(..))"
             + " || execution(* com.canteen.service.DietPlanService.*(..))"
             + " || execution(* com.canteen.service.BaseDataService.*(..))"
+            + " || execution(* com.canteen.service.ReviewService.submit(..))"
+            + " || execution(* com.canteen.service.ReviewService.followup(..))"
             + " || execution(* com.canteen.service.AuthService.login(..))";
 
     private volatile boolean auditing = false;

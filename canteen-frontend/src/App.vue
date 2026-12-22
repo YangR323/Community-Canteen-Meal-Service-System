@@ -27,6 +27,7 @@ const nav = [
   { path: '/recipe', label: '周食谱', permission: 'page:recipe:view' },
   { path: '/order', label: '订餐厨房', permission: 'page:order' },
   { path: '/stats', label: '统计看板', permission: 'page:stats' },
+  { path: '/reviews', label: '评价管理', permission: 'page:reviews' },
   { path: '/audit', label: '审计管理', permission: 'page:audit' },
   { path: '/users', label: '用户管理', permission: 'page:users' }
 ]
