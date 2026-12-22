@@ -16,7 +16,14 @@
         <option value="orgName">按组织</option>
         <option value="category">按分类</option>
       </select>
-      <input v-model="status" placeholder="状态过滤（如 CREATED）" />
+      <select v-model="status" aria-label="订单状态">
+        <option value="">全部状态</option>
+        <option value="CREATED">待处理</option>
+        <option value="PREPARING">备餐中</option>
+        <option value="DELIVERING">配送中</option>
+        <option value="COMPLETED">已完成</option>
+        <option value="CANCELED">已取消</option>
+      </select>
       <input v-model="orgName" placeholder="组织/社区" />
       <input v-model="category" placeholder="菜品分类" />
       <label v-if="canSimulate" class="inline-field">计划订餐量（份）<input v-model="plannedQuantity" type="number" min="0" placeholder="如 1000" style="width:100px" /></label>
@@ -174,4 +181,3 @@ onMounted(load)
   .card { box-shadow: none !important; border: none !important; }
 }
 </style>
-
