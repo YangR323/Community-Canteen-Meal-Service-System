@@ -182,12 +182,26 @@ public class DietPlanService {
     }
 
     public List<Recipe> list(String status, LocalDate date) {
+        return list(status, date, null, null);
+    }
+
+    /** 食谱列表：status 可叠加日期或闭区间 [startDate, endDate] 筛选。 */
+    public List<Recipe> list(String status, LocalDate date, LocalDate startDate, LocalDate endDate) {
+        if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
+            throw new BizException(400, "开始日期不能晚于结束日期");
+        }
         LambdaQueryWrapper<Recipe> q = new LambdaQueryWrapper<>();
         if (status != null && !status.isBlank()) {
             q.eq(Recipe::getStatus, status);
         }
         if (date != null) {
             q.eq(Recipe::getMealDate, date);
+        }
+        if (startDate != null) {
+            q.ge(Recipe::getMealDate, startDate);
+        }
+        if (endDate != null) {
+            q.le(Recipe::getMealDate, endDate);
         }
         q.orderByDesc(Recipe::getId);
         List<Recipe> recipes = recipeMapper.selectList(q);

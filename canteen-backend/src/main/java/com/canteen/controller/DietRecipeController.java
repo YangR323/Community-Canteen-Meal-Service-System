@@ -23,8 +23,12 @@ public class DietRecipeController {
     @GetMapping
     public R<List<Recipe>> list(@RequestParam(required = false) String status,
                                 @RequestParam(required = false)
-                                @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return R.ok(service.list(status, date));
+                                @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+                                @RequestParam(required = false)
+                                @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+                                @RequestParam(required = false)
+                                @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+        return R.ok(service.list(status, date, startDate, endDate));
     }
 
     @PostMapping("/generate")

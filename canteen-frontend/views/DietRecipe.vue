@@ -9,13 +9,20 @@
         <option value="PUBLISHED">已发布</option>
         <option value="WITHDRAWN">已撤回</option>
       </select>
-      <input v-model="date" type="date" />
-      <button class="plain" @click="load">刷新</button>
+      <span>日期范围</span>
+      <input v-model="startDate" type="date" aria-label="开始日期" @change="load" />
+      <span>至</span>
+      <input v-model="endDate" type="date" aria-label="结束日期" @change="load" />
+      <button class="plain" @click="load">查询</button>
+      <button v-if="startDate || endDate" class="plain" @click="clearDateRange">清空日期</button>
     </div>
 
     <template v-if="canGenerate">
       <div class="toolbar-card">
         <div class="row">
+          <label class="field">生成日期
+            <input v-model="generateDate" type="date" />
+          </label>
           <label class="field">目标健康标签
             <select v-model="tagId">
               <option v-for="t in tags" :key="t.id" :value="t.id">{{ t.tagName }}（{{ t.tagCode }}）</option>
@@ -164,7 +171,14 @@ import request from '../src/api/request'
 import { can } from '../src/auth'
 
 const status = ref('')
-const date = ref(new Date().toISOString().slice(0, 10))
+const now = new Date()
+const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7))
+const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6)
+const startDate = ref(localDate(monday))
+const endDate = ref(localDate(sunday))
+const generateDate = ref(localDate(now))
 const mealType = ref('LUNCH')
 const tagId = ref<number | null>(null)
 const maxDishCount = ref(4)
@@ -347,14 +361,35 @@ async function loadDict() {
   }
 }
 
+let loadSeq = 0
 async function load() {
+  const seq = ++loadSeq
   error.value = ''
+  if (startDate.value && endDate.value && startDate.value > endDate.value) {
+    list.value = []
+    error.value = '开始日期不能晚于结束日期'
+    return
+  }
   try {
-    const res: any = await request.get('/api/recipe', { params: { status: status.value || undefined } })
+    const res: any = await request.get('/api/recipe', {
+      params: {
+        status: status.value || undefined,
+        startDate: startDate.value || undefined,
+        endDate: endDate.value || undefined
+      }
+    })
+    if (seq !== loadSeq) return
     list.value = res.data || []
   } catch (e: any) {
+    if (seq !== loadSeq) return
     error.value = e.message
   }
+}
+
+function clearDateRange() {
+  startDate.value = ''
+  endDate.value = ''
+  load()
 }
 
 function closeInline() {
@@ -382,14 +417,14 @@ async function solve() {
 async function generate() {
   error.value = ''; message.value = ''
   if (!tagId.value) { error.value = '请选择目标健康标签'; return }
-  if (!date.value) { error.value = '请选择日期'; return }
+  if (!generateDate.value) { error.value = '请选择日期'; return }
   if (!solved.value.length) {
     await solve()
     if (!solved.value.length) return
   }
   try {
     await request.post('/api/recipe/generate', {
-      tagId: Number(tagId.value), date: date.value, mealType: mealType.value, dishIds: solved.value.map((d) => d.id)
+      tagId: Number(tagId.value), date: generateDate.value, mealType: mealType.value, dishIds: solved.value.map((d) => d.id)
     })
     message.value = '食谱生成成功'
     solved.value = []

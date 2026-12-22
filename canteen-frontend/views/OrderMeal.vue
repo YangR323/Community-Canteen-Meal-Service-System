@@ -26,18 +26,22 @@
         <option v-for="r in residents" :key="r.id" :value="r.id">{{ r.name }}（{{ r.phone }}）</option>
         </select>
         <span v-else-if="auth.user" class="self-label">订餐居民：{{ auth.user.realName || auth.user.username }}</span>
-        <select v-model="form.recipeId" aria-label="食谱">
-        <option v-for="r in recipes" :key="r.id" :value="r.id">{{ r.recipeName }}（{{ r.totalCost }}元）</option>
-        </select>
-        <input v-model="form.mealDate" type="date" aria-label="用餐日期" />
+        <input v-model="form.mealDate" type="date" aria-label="用餐日期" @change="syncRecipeForDate" />
         <select v-model="form.mealType" aria-label="餐次">
         <option value="BREAKFAST">早餐</option>
         <option value="LUNCH">午餐</option>
         <option value="DINNER">晚餐</option>
         </select>
+        <select v-model="form.recipeId" aria-label="食谱" :disabled="!availableRecipes.length">
+        <option v-if="!availableRecipes.length" :value="0">{{ form.mealDate ? '当天暂无可订食谱' : '请先选择用餐日期' }}</option>
+        <option v-for="r in availableRecipes" :key="r.id" :value="r.id">{{ r.recipeName }}（{{ r.totalCost }}元）</option>
+        </select>
+        <span class="recipe-hint" :class="{ empty: !availableRecipes.length }">
+          {{ form.mealDate ? (availableRecipes.length ? `当天可订食谱 ${availableRecipes.length} 个（仅显示已发布）` : '当天暂无已发布食谱，请选择其他日期') : '请先选择用餐日期' }}
+        </span>
         <input v-model="form.quantity" type="number" min="1" placeholder="份数" style="width:80px" />
         <input v-model="form.deliveryAddress" placeholder="配送地址" />
-        <button @click="create">提交订餐</button>
+        <button :disabled="!availableRecipes.length || !form.mealDate" :title="availableRecipes.length ? '' : '当天暂无可订食谱，请选择其他日期'" @click="create">提交订餐</button>
       </template>
     </div>
     <p v-if="error" class="error">{{ error }}</p>
@@ -133,6 +137,10 @@ const editingId = ref<number | null>(null)
 const cancelTarget = ref<any>(null)
 const cancelReason = ref('')
 const editForm = reactive({ recipeId: 1, quantity: 1, deliveryAddress: '' })
+const today = (() => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+})()
 const myReviews = ref<any[]>([])
 const reviewTarget = ref<{ order: any; existing: any | null } | null>(null)
 const canAdvance = can('order:advance')
@@ -143,12 +151,23 @@ const canReview = computed(() => !isAdmin && canCreate.value)
 const form = reactive({
   residentId: 0,
   recipeId: 0,
-  mealDate: new Date().toISOString().slice(0, 10),
+  mealDate: today,
   mealType: 'LUNCH',
   quantity: 1,
   deliveryAddress: '幸福社区1栋101',
   idempotentKey: ''
 })
+let formDateInitialized = false
+const availableRecipes = computed(() =>
+  recipes.value.filter((r) => r.status === 'PUBLISHED' && r.mealDate === form.mealDate)
+)
+
+function syncRecipeForDate() {
+  const options = availableRecipes.value
+  if (!options.some((r) => Number(r.id) === Number(form.recipeId))) {
+    form.recipeId = options.length ? options[0].id : 0
+  }
+}
 
 function statusName(s: string) {
   return ({ CREATED: '已创建', PREPARING: '备餐中', DELIVERING: '配送中', DELIVERED: '已送达', COMPLETED: '已完成', CANCELED: '已取消' } as Record<string, string>)[s] || s
@@ -185,7 +204,17 @@ async function loadDict() {
       }
     }
     if (!form.residentId && residents.value.length) form.residentId = residents.value[0].id
-    if (!form.recipeId && recipes.value.length) form.recipeId = recipes.value[0].id
+    if (!formDateInitialized) {
+      if (!availableRecipes.value.length) {
+        const dates = [...new Set(recipes.value
+          .filter((r) => r.status === 'PUBLISHED' && r.mealDate)
+          .map((r) => String(r.mealDate)))].sort()
+        const nearest = dates.filter((d) => d <= today).pop() || dates[0]
+        if (nearest) form.mealDate = nearest
+      }
+      formDateInitialized = true
+    }
+    syncRecipeForDate()
   } catch (e: any) {
     error.value = e.message
   }
@@ -246,7 +275,9 @@ async function create() {
   message.value = ''
   if (!isAdmin && !Number(auth.user?.residentId)) { error.value = '当前账号未关联居民档案，请联系管理员'; return }
   if (!form.residentId) { error.value = '请选择居民'; return }
-  if (!form.recipeId) { error.value = '请选择食谱'; return }
+  if (!form.mealDate) { error.value = '请选择用餐日期'; return }
+  if (!availableRecipes.value.length) { error.value = '当天暂无已发布食谱，请选择其他日期'; return }
+  if (!availableRecipes.value.some((r) => Number(r.id) === Number(form.recipeId))) { error.value = '请选择当天可用的食谱'; return }
   if (!form.quantity || Number(form.quantity) < 1) { error.value = '份数必须大于0'; return }
   if (!form.idempotentKey) {
     form.idempotentKey = `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
@@ -342,6 +373,8 @@ onMounted(async () => {
 .empty { text-align: center; color: #999; padding: 20px; }
 .filter-row label { font-size: 13px; color: #555; }
 .self-label { font-size: 13px; color: #555; }
+.recipe-hint { font-size: 12px; color: #60788a; }
+.recipe-hint.empty { color: #b9770e; }
 .edit-cell { background: #f7fafd; padding: 12px 16px; }
 .field { display: flex; flex-direction: column; font-size: 12px; color: #555; gap: 4px; }
 .field input, .field select { padding: 6px 8px; border: 1px solid #ccd4dd; border-radius: 4px; font-size: 13px; }
