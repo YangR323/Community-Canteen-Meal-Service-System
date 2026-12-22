@@ -16,8 +16,16 @@
       <label>用餐日期
         <input v-model="filters.mealDate" type="date" aria-label="订单日期筛选" />
       </label>
+      <label>餐次
+        <select v-model="filters.mealType" aria-label="订单餐次筛选">
+          <option value="">全部</option>
+          <option value="BREAKFAST">早餐</option>
+          <option value="LUNCH">午餐</option>
+          <option value="DINNER">晚餐</option>
+        </select>
+      </label>
       <button class="plain" @click="load">筛选</button>
-      <button v-if="filters.status || filters.mealDate" class="plain" @click="resetFilters">清空筛选</button>
+      <button v-if="filters.status || filters.mealDate || filters.mealType" class="plain" @click="resetFilters">清空筛选</button>
     </div>
     <div class="row">
       <button class="plain" @click="load">刷新</button>
@@ -26,22 +34,22 @@
         <option v-for="r in residents" :key="r.id" :value="r.id">{{ r.name }}（{{ r.phone }}）</option>
         </select>
         <span v-else-if="auth.user" class="self-label">订餐居民：{{ auth.user.realName || auth.user.username }}</span>
-        <input v-model="form.mealDate" type="date" aria-label="用餐日期" @change="syncRecipeForDate" />
-        <select v-model="form.mealType" aria-label="餐次">
+        <input v-model="form.mealDate" type="date" aria-label="用餐日期" @change="syncRecipeSelection" />
+        <select v-model="form.mealType" aria-label="餐次" @change="syncRecipeSelection">
         <option value="BREAKFAST">早餐</option>
         <option value="LUNCH">午餐</option>
         <option value="DINNER">晚餐</option>
         </select>
         <select v-model="form.recipeId" aria-label="食谱" :disabled="!availableRecipes.length">
-        <option v-if="!availableRecipes.length" :value="0">{{ form.mealDate ? '当天暂无可订食谱' : '请先选择用餐日期' }}</option>
+        <option v-if="!availableRecipes.length" :value="0">{{ recipePlaceholder }}</option>
         <option v-for="r in availableRecipes" :key="r.id" :value="r.id">{{ r.recipeName }}（{{ r.totalCost }}元）</option>
         </select>
         <span class="recipe-hint" :class="{ empty: !availableRecipes.length }">
-          {{ form.mealDate ? (availableRecipes.length ? `当天可订食谱 ${availableRecipes.length} 个（仅显示已发布）` : '当天暂无已发布食谱，请选择其他日期') : '请先选择用餐日期' }}
+          {{ recipeHint }}
         </span>
         <input v-model="form.quantity" type="number" min="1" placeholder="份数" style="width:80px" />
         <input v-model="form.deliveryAddress" placeholder="配送地址" />
-        <button :disabled="!availableRecipes.length || !form.mealDate" :title="availableRecipes.length ? '' : '当天暂无可订食谱，请选择其他日期'" @click="create">提交订餐</button>
+        <button :disabled="!availableRecipes.length || !form.mealDate" :title="availableRecipes.length ? '' : recipeEmptyText" @click="create">提交订餐</button>
       </template>
     </div>
     <p v-if="error" class="error">{{ error }}</p>
@@ -126,7 +134,7 @@ import RatingStars from '../src/components/RatingStars.vue'
 import ReviewModal from './ReviewModal.vue'
 
 const isAdmin = has('page:users')
-const filters = reactive({ status: '', mealDate: '' })
+const filters = reactive({ status: '', mealDate: '', mealType: '' })
 const orders = ref<any[]>([])
 const residents = ref<any[]>([])
 const recipes = ref<any[]>([])
@@ -159,10 +167,23 @@ const form = reactive({
 })
 let formDateInitialized = false
 const availableRecipes = computed(() =>
-  recipes.value.filter((r) => r.status === 'PUBLISHED' && r.mealDate === form.mealDate)
+  recipes.value.filter((r) =>
+    r.status === 'PUBLISHED' && r.mealDate === form.mealDate && r.mealType === form.mealType)
+)
+const recipeEmptyText = computed(() => {
+  if (!form.mealDate) return '请先选择用餐日期'
+  return `当天${mealTypeName(form.mealType)}暂无已发布食谱，请更换日期或餐次`
+})
+const recipePlaceholder = computed(() =>
+  form.mealDate ? `当天${mealTypeName(form.mealType)}暂无可订食谱` : '请先选择用餐日期'
+)
+const recipeHint = computed(() =>
+  form.mealDate && availableRecipes.value.length
+    ? `当天${mealTypeName(form.mealType)}可订食谱 ${availableRecipes.value.length} 个（仅显示已发布）`
+    : recipeEmptyText.value
 )
 
-function syncRecipeForDate() {
+function syncRecipeSelection() {
   const options = availableRecipes.value
   if (!options.some((r) => Number(r.id) === Number(form.recipeId))) {
     form.recipeId = options.length ? options[0].id : 0
@@ -207,14 +228,14 @@ async function loadDict() {
     if (!formDateInitialized) {
       if (!availableRecipes.value.length) {
         const dates = [...new Set(recipes.value
-          .filter((r) => r.status === 'PUBLISHED' && r.mealDate)
+          .filter((r) => r.status === 'PUBLISHED' && r.mealDate && r.mealType === form.mealType)
           .map((r) => String(r.mealDate)))].sort()
         const nearest = dates.filter((d) => d <= today).pop() || dates[0]
         if (nearest) form.mealDate = nearest
       }
       formDateInitialized = true
     }
-    syncRecipeForDate()
+    syncRecipeSelection()
   } catch (e: any) {
     error.value = e.message
   }
@@ -223,6 +244,7 @@ async function loadDict() {
 function resetFilters() {
   filters.status = ''
   filters.mealDate = ''
+  filters.mealType = ''
   load()
 }
 
@@ -232,6 +254,7 @@ async function load() {
     const params: Record<string, string> = {}
     if (isAdmin && filters.status) params.status = filters.status
     if (isAdmin && filters.mealDate) params.mealDate = filters.mealDate
+    if (isAdmin && filters.mealType) params.mealType = filters.mealType
     const res: any = await request.get('/api/order', { params })
     orders.value = res.data || []
     if (canReview.value) {
@@ -276,8 +299,8 @@ async function create() {
   if (!isAdmin && !Number(auth.user?.residentId)) { error.value = '当前账号未关联居民档案，请联系管理员'; return }
   if (!form.residentId) { error.value = '请选择居民'; return }
   if (!form.mealDate) { error.value = '请选择用餐日期'; return }
-  if (!availableRecipes.value.length) { error.value = '当天暂无已发布食谱，请选择其他日期'; return }
-  if (!availableRecipes.value.some((r) => Number(r.id) === Number(form.recipeId))) { error.value = '请选择当天可用的食谱'; return }
+  if (!availableRecipes.value.length) { error.value = recipeEmptyText.value; return }
+  if (!availableRecipes.value.some((r) => Number(r.id) === Number(form.recipeId))) { error.value = '请选择当天和所选餐次可用的食谱'; return }
   if (!form.quantity || Number(form.quantity) < 1) { error.value = '份数必须大于0'; return }
   if (!form.idempotentKey) {
     form.idempotentKey = `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`

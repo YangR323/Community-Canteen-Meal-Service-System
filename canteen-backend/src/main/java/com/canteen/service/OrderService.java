@@ -46,12 +46,19 @@ public class OrderService {
     private final KitchenProducer kitchenProducer;
 
     public List<Order> list(String status, LocalDate mealDate, Long residentId) {
+        return list(status, mealDate, residentId, null);
+    }
+
+    public List<Order> list(String status, LocalDate mealDate, Long residentId, String mealType) {
         LambdaQueryWrapper<Order> q = new LambdaQueryWrapper<>();
         if (status != null && !status.isBlank()) {
             q.eq(Order::getStatus, status);
         }
         if (mealDate != null) {
             q.eq(Order::getMealDate, mealDate);
+        }
+        if (mealType != null && !mealType.isBlank()) {
+            q.eq(Order::getMealType, mealType);
         }
         if (residentId != null) {
             q.eq(Order::getResidentId, residentId);

@@ -28,6 +28,7 @@ public class OrderKitchenController {
     public R<List<Order>> list(@RequestParam(required = false) String status,
                                @RequestParam(required = false)
                                @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate mealDate,
+                               @RequestParam(required = false) String mealType,
                                @RequestParam(required = false) Long residentId,
                                HttpServletRequest request) {
         // 居民只能查看本人订单，忽略前端传入的 residentId/其他筛选
@@ -36,9 +37,9 @@ public class OrderKitchenController {
             if (own == null) {
                 return R.ok(List.of());
             }
-            return R.ok(reviewService.decorateForResident(service.list(status, mealDate, own), own));
+            return R.ok(reviewService.decorateForResident(service.list(status, mealDate, own, mealType), own));
         }
-        return R.ok(service.list(status, mealDate, residentId));
+        return R.ok(service.list(status, mealDate, residentId, mealType));
     }
 
     @GetMapping("/{id}")
