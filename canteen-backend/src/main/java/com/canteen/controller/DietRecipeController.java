@@ -96,9 +96,8 @@ public class DietRecipeController {
     @PostMapping("/{id}/confirm")
     public R<Recipe> confirm(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body,
                              HttpServletRequest request) {
-        String by = body == null || body.get("by") == null ? null : String.valueOf(body.get("by"));
         String opinion = body == null || body.get("opinion") == null ? null : String.valueOf(body.get("opinion"));
-        return R.ok(service.confirm(id, opinion, by == null ? currentUser(request) : by));
+        return R.ok(service.confirm(id, opinion, currentUser(request)));
     }
 
     @PostMapping("/{id}/withdraw")

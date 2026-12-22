@@ -2,10 +2,12 @@ package com.canteen.service;
 
 import com.canteen.common.BizException;
 import com.canteen.common.PendingAuditContext;
+import com.canteen.entity.CanteenUser;
 import com.canteen.entity.Dish;
 import com.canteen.entity.HealthTag;
 import com.canteen.entity.Nutrition;
 import com.canteen.entity.Recipe;
+import com.canteen.mapper.CanteenUserMapper;
 import com.canteen.mapper.DishMapper;
 import com.canteen.mapper.HealthTagMapper;
 import com.canteen.mapper.RecipeMapper;
@@ -51,11 +53,13 @@ public class DietPlanService {
     private final NutritionMapper nutritionMapper;
     private final RuleEngineService ruleEngine;
     private final com.canteen.mapper.OrderMapper orderMapper;
+    private final CanteenUserMapper userMapper;
     private final ForkJoinPool forkJoinPool = new ForkJoinPool();
 
     public DietPlanService(RecipeMapper recipeMapper, DishMapper dishMapper, HealthTagMapper healthTagMapper,
                            ResidentMapper residentMapper, NutritionMapper nutritionMapper,
-                           RuleEngineService ruleEngine, com.canteen.mapper.OrderMapper orderMapper) {
+                           RuleEngineService ruleEngine, com.canteen.mapper.OrderMapper orderMapper,
+                           CanteenUserMapper userMapper) {
         this.recipeMapper = recipeMapper;
         this.dishMapper = dishMapper;
         this.healthTagMapper = healthTagMapper;
@@ -63,6 +67,7 @@ public class DietPlanService {
         this.nutritionMapper = nutritionMapper;
         this.ruleEngine = ruleEngine;
         this.orderMapper = orderMapper;
+        this.userMapper = userMapper;
     }
 
     /** 定时任务：按周一生成当周食谱（周一~周五三餐，周六周日仅午餐），已存在则跳过。 */
@@ -185,7 +190,9 @@ public class DietPlanService {
             q.eq(Recipe::getMealDate, date);
         }
         q.orderByDesc(Recipe::getId);
-        return recipeMapper.selectList(q);
+        List<Recipe> recipes = recipeMapper.selectList(q);
+        fillConfirmNames(recipes);
+        return recipes;
     }
 
     public Recipe getRecipe(Long id) {
@@ -254,9 +261,35 @@ public class DietPlanService {
         recipe.setConfirmOpinion(opinion);
         recipe.setConfirmTime(LocalDateTime.now());
         recipeMapper.updateById(recipe);
+        fillConfirmNames(List.of(recipe));
         PendingAuditContext.record(recipe.getId(), "Confirm", before, "CONFIRMED", opinion, who,
                 "食谱确认：" + recipe.getRecipeName() + "；意见：" + opinion);
         return recipe;
+    }
+
+    /** 确认人账号作为内部标识，接口补充对应姓名；历史数据或账号不存在时回退为原值。 */
+    private void fillConfirmNames(List<Recipe> recipes) {
+        if (recipes == null || recipes.isEmpty()) {
+            return;
+        }
+        Set<String> usernames = recipes.stream().map(Recipe::getConfirmBy)
+                .filter(s -> s != null && !s.isBlank()).collect(Collectors.toSet());
+        if (usernames.isEmpty()) {
+            return;
+        }
+        Map<String, String> names = new HashMap<>();
+        for (CanteenUser user : userMapper.selectList(new LambdaQueryWrapper<CanteenUser>()
+                .in(CanteenUser::getUsername, usernames))) {
+            if (user.getUsername() != null && user.getRealName() != null && !user.getRealName().isBlank()) {
+                names.put(user.getUsername(), user.getRealName());
+            }
+        }
+        for (Recipe recipe : recipes) {
+            String account = recipe.getConfirmBy();
+            if (account != null && !account.isBlank()) {
+                recipe.setConfirmByName(names.getOrDefault(account, account));
+            }
+        }
     }
 
     /** 发布：必须 CONFIRMED 且确认信息完整（特殊人群必须由营养师确认并填写意见）。 */

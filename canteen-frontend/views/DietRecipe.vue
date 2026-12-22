@@ -54,7 +54,7 @@
             <td>{{ r.id }}</td><td>{{ r.recipeName }}</td><td>{{ r.weekNo }}</td><td>{{ r.mealDate }}</td>
             <td>{{ tagName(r.targetTagId) }}</td><td>{{ mealTypeName(r.mealType) }}</td><td>{{ dishNames(r.dishIds) }}</td>
             <td>{{ r.totalKcal }}</td><td>{{ r.totalCost }}</td>
-            <td><span :class="['badge', r.status]">{{ statusName(r.status) }}</span><span v-if="r.confirmBy" class="sub">确认人：{{ r.confirmBy }}</span></td>
+            <td><span :class="['badge', r.status]">{{ statusName(r.status) }}</span><span v-if="r.confirmBy" class="sub">确认人：{{ r.confirmByName || r.confirmBy }}</span></td>
             <td>
               <button class="plain" v-if="canConfirm && r.status === 'WAIT_CONFIRM'" @click="openAction(r, 'confirm')">确认</button>
               <button class="plain" v-if="canPublish && r.status === 'CONFIRMED'" @click="openAction(r, 'publish')">发布</button>
@@ -412,7 +412,7 @@ async function submitAction() {
   try {
     if (actionType.value === 'confirm') {
       if (!actionForm.opinion.trim()) { formError.value = '确认意见必填'; return }
-      await request.post(`/api/recipe/${r.id}/confirm`, { by: localStorage.getItem('username'), opinion: actionForm.opinion.trim() })
+      await request.post(`/api/recipe/${r.id}/confirm`, { opinion: actionForm.opinion.trim() })
     } else if (actionType.value === 'withdraw') {
       if (!actionForm.opinion.trim()) { formError.value = '撤回原因必填'; return }
       await request.post(`/api/recipe/${r.id}/withdraw`, { opinion: actionForm.opinion.trim() })
