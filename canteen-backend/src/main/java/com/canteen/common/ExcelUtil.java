@@ -3,6 +3,8 @@ package com.canteen.common;
 import com.alibaba.excel.EasyExcel;
 import com.alibaba.excel.context.AnalysisContext;
 import com.alibaba.excel.event.AnalysisEventListener;
+import com.alibaba.excel.ExcelWriter;
+import com.alibaba.excel.write.metadata.WriteSheet;
 
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -26,6 +28,28 @@ public final class ExcelUtil {
             head.add(List.of(h));
         }
         EasyExcel.write(out).head(head).sheet(sheetName).doWrite(rows);
+    }
+
+    /** 一个导出工作表：表头与行数据顺序一致。 */
+    public record Sheet(String name, List<String> header, List<List<Object>> rows) {
+    }
+
+    /** 同一份 Excel 写入多个工作表，用于统计看板导出。 */
+    public static void writeSheets(OutputStream out, List<Sheet> sheets) {
+        ExcelWriter writer = EasyExcel.write(out).build();
+        try {
+            int index = 0;
+            for (Sheet sheet : sheets) {
+                List<List<String>> head = new ArrayList<>();
+                for (String h : sheet.header()) {
+                    head.add(List.of(h));
+                }
+                WriteSheet writeSheet = EasyExcel.writerSheet(index++, sheet.name()).head(head).build();
+                writer.write(sheet.rows(), writeSheet);
+            }
+        } finally {
+            writer.finish();
+        }
     }
 
     /** 输出导入模板：仅表头。 */

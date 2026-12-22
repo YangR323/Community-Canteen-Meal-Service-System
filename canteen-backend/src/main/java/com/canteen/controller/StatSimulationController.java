@@ -7,6 +7,7 @@ import com.canteen.dto.SimulationVO;
 import com.canteen.dto.StatVO;
 import com.canteen.entity.AuditLog;
 import com.canteen.service.RetryAuditService;
+import com.canteen.service.DashboardStatService;
 import com.canteen.service.SummaryStatService;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +25,7 @@ import java.util.Map;
 public class StatSimulationController {
 
     private final SummaryStatService summaryStatService;
+    private final DashboardStatService dashboardStatService;
     private final RetryAuditService retryAuditService;
 
     @GetMapping("/summary")
@@ -38,6 +40,18 @@ public class StatSimulationController {
             return R.ok(summaryStatService.summary(LocalDate.now()));
         }
         return R.ok(summaryStatService.summaryRange(range[0], range[1]));
+    }
+
+    /** 统计看板：概览、趋势、结构与基础数据统一返回；日期范围必填。 */
+    @GetMapping("/dashboard")
+    public R<Map<String, Object>> dashboard(@RequestParam(required = false)
+                                            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+                                            @RequestParam(required = false)
+                                            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+                                            @RequestParam(required = false) String mealType,
+                                            @RequestParam(required = false) String orgName,
+                                            @RequestParam(required = false) Long healthTagId) {
+        return R.ok(dashboardStatService.dashboard(startDate, endDate, mealType, orgName, healthTagId));
     }
 
     /** 多维统计：groupBy=mealDate|mealType|status|org|category，支持条件筛选与分页。 */
@@ -95,18 +109,24 @@ public class StatSimulationController {
                        @RequestParam(required = false) String status,
                        @RequestParam(required = false) String orgName,
                        @RequestParam(required = false) String category,
+                       @RequestParam(required = false) Long healthTagId,
                        HttpServletResponse response) throws Exception {
         LocalDate[] range = resolveRange(mealDate, startDate, endDate);
-        if (!"multi".equalsIgnoreCase(type) && range[0] == null && range[1] == null) {
+        boolean multi = "multi".equalsIgnoreCase(type);
+        boolean dashboard = "dashboard".equalsIgnoreCase(type);
+        if (!multi && !dashboard && range[0] == null && range[1] == null) {
             range[0] = LocalDate.now();
             range[1] = LocalDate.now();
         }
-        boolean multi = "multi".equalsIgnoreCase(type);
-        String name = (multi ? "多维统计-" : "餐次统计-") + rangeLabel(range[0], range[1]);
+        String prefix = dashboard ? "统计看板-" : (multi ? "多维统计-" : "餐次统计-");
+        String name = prefix + rangeLabel(range[0], range[1]);
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition", "attachment;filename*=UTF-8''" + java.net.URLEncoder.encode(name + ".xlsx", StandardCharsets.UTF_8));
         PendingAuditContext.record((Long) null, "Export", "", "EXPORTED", "", "system", "导出统计：" + name);
-        if (multi) {
+        if (dashboard) {
+            dashboardStatService.exportDashboard(response.getOutputStream(),
+                    dashboardStatService.dashboard(range[0], range[1], mealType, orgName, healthTagId));
+        } else if (multi) {
             summaryStatService.exportMultiDim(response.getOutputStream(), groupBy, range[0], range[1], mealType, status, orgName, category);
         } else {
             summaryStatService.exportExcel(response.getOutputStream(), range[0], range[1]);
