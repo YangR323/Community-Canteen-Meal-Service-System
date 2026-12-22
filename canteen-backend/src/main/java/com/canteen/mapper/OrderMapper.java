@@ -19,4 +19,13 @@ public interface OrderMapper extends BaseMapper<Order> {
             + "<if test='mealDate != null'> AND meal_date = #{mealDate} </if>"
             + "GROUP BY meal_type</script>")
     List<Map<String, Object>> selectMealSummary(@Param("mealDate") LocalDate mealDate);
+
+    @Select("<script>SELECT meal_type AS mealType, COUNT(*) AS orderCount, "
+            + "COALESCE(SUM(quantity),0) AS totalQuantity, COALESCE(SUM(amount),0) AS totalAmount "
+            + "FROM canteen_order WHERE status != 'CANCELED' "
+            + "<if test='startDate != null'> AND meal_date &gt;= #{startDate} </if>"
+            + "<if test='endDate != null'> AND meal_date &lt;= #{endDate} </if>"
+            + "GROUP BY meal_type</script>")
+    List<Map<String, Object>> selectMealSummaryRange(@Param("startDate") LocalDate startDate,
+                                                     @Param("endDate") LocalDate endDate);
 }

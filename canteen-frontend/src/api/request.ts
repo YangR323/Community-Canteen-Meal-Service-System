@@ -17,7 +17,7 @@ request.interceptors.request.use((config) => {
 
 request.interceptors.response.use(
   (res) => {
-    if (res.data instanceof Blob) return res
+    if (res.data instanceof Blob) return res.data
     if (res.data && res.data.code && res.data.code !== 200) {
       if (res.data.code === 401) clearSession()
       return Promise.reject(new Error(res.data.msg || '请求失败'))

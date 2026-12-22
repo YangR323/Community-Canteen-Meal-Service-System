@@ -1,6 +1,7 @@
 package com.canteen.controller;
 
 import com.canteen.common.PendingAuditContext;
+import com.canteen.common.BizException;
 import com.canteen.common.R;
 import com.canteen.dto.SimulationVO;
 import com.canteen.dto.StatVO;
@@ -27,29 +28,50 @@ public class StatSimulationController {
 
     @GetMapping("/summary")
     public R<List<StatVO>> summary(@RequestParam(required = false)
-                                   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate mealDate) {
-        return R.ok(summaryStatService.summary(mealDate == null ? LocalDate.now() : mealDate));
+                                   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate mealDate,
+                                   @RequestParam(required = false)
+                                   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+                                   @RequestParam(required = false)
+                                   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+        LocalDate[] range = resolveRange(mealDate, startDate, endDate);
+        if (range[0] == null && range[1] == null) {
+            return R.ok(summaryStatService.summary(LocalDate.now()));
+        }
+        return R.ok(summaryStatService.summaryRange(range[0], range[1]));
     }
 
     /** 多维统计：groupBy=mealDate|mealType|status|org|category，支持条件筛选与分页。 */
     @GetMapping("/multi")
     public R<Map<String, Object>> multi(@RequestParam(defaultValue = "mealDate") String groupBy,
                                         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate mealDate,
+                                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+                                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
                                         @RequestParam(required = false) String mealType,
                                         @RequestParam(required = false) String status,
                                         @RequestParam(required = false) String orgName,
                                         @RequestParam(required = false) String category,
                                         @RequestParam(required = false) Integer page,
                                         @RequestParam(required = false) Integer size) {
-        return R.ok(summaryStatService.multiDim(groupBy, mealDate, mealType, status, orgName, category, page, size));
+        LocalDate[] range = resolveRange(mealDate, startDate, endDate);
+        return R.ok(summaryStatService.multiDim(groupBy, range[0], range[1], mealType, status, orgName, category, page, size));
     }
 
     @GetMapping("/simulation")
     public R<SimulationVO> simulation(@RequestParam(required = false)
                                       @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate mealDate,
+                                      @RequestParam(required = false)
+                                      @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+                                      @RequestParam(required = false)
+                                      @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
                                       @RequestParam(required = false) String mealType,
                                       @RequestParam(required = false) Integer plannedQuantity) {
-        return R.ok(summaryStatService.simulate(mealDate, mealType, plannedQuantity));
+        LocalDate[] range = resolveRange(mealDate, startDate, endDate);
+        if ((range[0] == null) != (range[1] == null)) {
+            throw new BizException("备餐仿真需要完整的开始日期和结束日期");
+        }
+        return R.ok(range[0] == null
+                ? summaryStatService.simulate(null, mealType, plannedQuantity)
+                : summaryStatService.simulateRange(range[0], range[1], mealType, plannedQuantity));
     }
 
     @GetMapping("/simulation/load")
@@ -63,6 +85,10 @@ public class StatSimulationController {
     @GetMapping("/export")
     public void export(@RequestParam(required = false)
                        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate mealDate,
+                       @RequestParam(required = false)
+                       @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+                       @RequestParam(required = false)
+                       @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
                        @RequestParam(defaultValue = "summary") String type,
                        @RequestParam(required = false) String groupBy,
                        @RequestParam(required = false) String mealType,
@@ -70,16 +96,46 @@ public class StatSimulationController {
                        @RequestParam(required = false) String orgName,
                        @RequestParam(required = false) String category,
                        HttpServletResponse response) throws Exception {
+        LocalDate[] range = resolveRange(mealDate, startDate, endDate);
+        if (!"multi".equalsIgnoreCase(type) && range[0] == null && range[1] == null) {
+            range[0] = LocalDate.now();
+            range[1] = LocalDate.now();
+        }
         boolean multi = "multi".equalsIgnoreCase(type);
-        String name = multi ? "多维统计-" + (mealDate == null ? "全部" : mealDate) : "餐次统计-" + (mealDate == null ? "全部" : mealDate);
+        String name = (multi ? "多维统计-" : "餐次统计-") + rangeLabel(range[0], range[1]);
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition", "attachment;filename*=UTF-8''" + java.net.URLEncoder.encode(name + ".xlsx", StandardCharsets.UTF_8));
         PendingAuditContext.record((Long) null, "Export", "", "EXPORTED", "", "system", "导出统计：" + name);
         if (multi) {
-            summaryStatService.exportMultiDim(response.getOutputStream(), groupBy, mealDate, mealType, status, orgName, category);
+            summaryStatService.exportMultiDim(response.getOutputStream(), groupBy, range[0], range[1], mealType, status, orgName, category);
         } else {
-            summaryStatService.exportExcel(response.getOutputStream(), mealDate == null ? LocalDate.now() : mealDate);
+            summaryStatService.exportExcel(response.getOutputStream(), range[0], range[1]);
         }
+    }
+
+    /** 新范围参数优先；仅传旧 mealDate 时视为单日，兼容既有调用。 */
+    private LocalDate[] resolveRange(LocalDate mealDate, LocalDate startDate, LocalDate endDate) {
+        LocalDate start;
+        LocalDate end;
+        if (startDate != null || endDate != null) {
+            start = startDate;
+            end = endDate;
+        } else {
+            start = mealDate;
+            end = mealDate;
+        }
+        if (start != null && end != null && start.isAfter(end)) {
+            throw new BizException("开始日期不能晚于结束日期");
+        }
+        return new LocalDate[]{start, end};
+    }
+
+    private String rangeLabel(LocalDate startDate, LocalDate endDate) {
+        if (startDate == null && endDate == null) return "全部";
+        if (startDate != null && endDate != null) {
+            return startDate.equals(endDate) ? startDate.toString() : startDate + "至" + endDate;
+        }
+        return startDate != null ? startDate + "起" : "截至" + endDate;
     }
 
     @GetMapping("/template")

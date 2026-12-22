@@ -10,6 +10,9 @@ import java.util.Map;
 @Data
 public class SimulationVO {
     private LocalDate mealDate;
+    private LocalDate startDate;
+    private LocalDate endDate;
+    private int days;
     private String mealType;
     private int orderCount;
     private int totalQuantity;

@@ -21,6 +21,7 @@ import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -31,7 +32,7 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * 统计分析与仿真：
  * 统一口径：已取消(CANCELED)订单不计入订单数/份数/金额；有效订单 = 除 CANCELED 外的全部状态。
- * 维度：时间(mealDate 可为空=全部)、状态、组织(居民所属社区)、分类(食谱目标健康标签，未命中归为其他)。
+ * 维度：时间(起止日期均可空，含边界；可单边开放)、状态、组织(居民所属社区)、分类(食谱目标健康标签，未命中归为其他)。
  * 支持条件筛选 + 分页 + EasyExcel 导出 + 离线仿真（实际订单量 vs 菜品备餐能力，可按目标份数反推负载）。
  */
 @Service
@@ -45,8 +46,20 @@ public class SummaryStatService {
 
     /** 餐次汇总（兼容旧接口）：仅统计 mealDate 当天有效订单。 */
     public List<StatVO> summary(LocalDate mealDate) {
+        return toStatVOs(orderMapper.selectMealSummary(mealDate));
+    }
+
+    /** 餐次汇总：统计 startDate 至 endDate（均含边界）的有效订单。 */
+    public List<StatVO> summaryRange(LocalDate startDate, LocalDate endDate) {
+        if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
+            throw new BizException("开始日期不能晚于结束日期");
+        }
+        return toStatVOs(orderMapper.selectMealSummaryRange(startDate, endDate));
+    }
+
+    private List<StatVO> toStatVOs(List<Map<String, Object>> rows) {
         List<StatVO> result = new ArrayList<>();
-        for (Map<String, Object> row : orderMapper.selectMealSummary(mealDate)) {
+        for (Map<String, Object> row : rows) {
             StatVO vo = new StatVO();
             vo.setMealType(String.valueOf(row.get("mealType")));
             vo.setOrderCount(((Number) row.get("orderCount")).longValue());
@@ -70,12 +83,15 @@ public class SummaryStatService {
     }
 
     /** 多维统计（时间/状态/组织/分类），支持条件筛选与分页；明细行 + 页码总数。 */
-    public Map<String, Object> multiDim(String groupBy, LocalDate mealDate, String mealType, String status,
+    public Map<String, Object> multiDim(String groupBy, LocalDate startDate, LocalDate endDate, String mealType, String status,
                                         String orgName, String category, Integer page, Integer size) {
+        if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
+            throw new BizException("开始日期不能晚于结束日期");
+        }
         String dim = groupBy == null || groupBy.isBlank() ? "mealDate" : groupBy;
         int p = page == null || page < 1 ? 1 : page;
         int s = size == null || size < 1 ? 20 : Math.min(size, 200);
-        List<Order> orders = validOrders(mealType, status, mealDate);
+        List<Order> orders = validOrders(mealType, status, startDate, endDate);
         if ("CANCELED".equalsIgnoreCase(status)) {
             orders = new ArrayList<>();
         }
@@ -130,6 +146,14 @@ public class SummaryStatService {
     /** 导出资源检查：指定日期必须存在数据。 */
     public void exportExcel(OutputStream out, LocalDate mealDate) throws IOException {
         List<StatVO> rows = summary(mealDate);
+        writeSummary(out, rows);
+    }
+
+    public void exportExcel(OutputStream out, LocalDate startDate, LocalDate endDate) throws IOException {
+        writeSummary(out, summaryRange(startDate, endDate));
+    }
+
+    private void writeSummary(OutputStream out, List<StatVO> rows) throws IOException {
         List<String> header = List.of("餐次", "订单数", "份数", "金额");
         List<List<Object>> data = new ArrayList<>();
         for (StatVO r : rows) {
@@ -140,10 +164,10 @@ public class SummaryStatService {
         ExcelUtil.write(out, "统计汇总", header, data);
     }
 
-    public void exportMultiDim(OutputStream out, String groupBy, LocalDate mealDate, String mealType, String status,
+    public void exportMultiDim(OutputStream out, String groupBy, LocalDate startDate, LocalDate endDate, String mealType, String status,
                                String orgName, String category) throws IOException {
         @SuppressWarnings("unchecked")
-        Map<String, Object> stats = multiDim(groupBy, mealDate, mealType, status, orgName, category, 1, 100000);
+        Map<String, Object> stats = multiDim(groupBy, startDate, endDate, mealType, status, orgName, category, 1, 100000);
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> rows = (List<Map<String, Object>>) stats.get("list");
         List<String> header = List.of("维度", "分组值", "订单数", "份数", "金额");
@@ -164,21 +188,36 @@ public class SummaryStatService {
 
     /**
      * 离线仿真（订餐量与备餐能力）：
-     * - capacity = 各在用菜品日产能之和；
-     * - 实际需求 = mealDate(可空=今天/全部) + mealType 下有效订单份数；
+     * - capacity = 各在用菜品日产能之和 × 区间天数；
+     * - 实际需求 = startDate..endDate(含边界) + mealType 下有效订单份数；
      * - plannedQuantity 可选：按目标订餐量(如 1000 份)做假设推演，可行性按 计划量 <= 能力 判断；
      * - 输出每条菜品维度的消耗占比、预计瓶颈与告警，不写入真实订单，不改动业务数据。
      */
     public SimulationVO simulate(LocalDate mealDate, String mealType, Integer plannedQuantity) {
+        LocalDate day = mealDate == null ? LocalDate.now() : mealDate;
+        return simulateRange(day, day, mealType, plannedQuantity);
+    }
+
+    public SimulationVO simulateRange(LocalDate startDate, LocalDate endDate, String mealType, Integer plannedQuantity) {
+        if (startDate == null || endDate == null || startDate.isAfter(endDate)) {
+            throw new BizException(startDate == null || endDate == null ? "备餐仿真需要完整的开始日期和结束日期" : "开始日期不能晚于结束日期");
+        }
+        long daysLong = ChronoUnit.DAYS.between(startDate, endDate) + 1;
+        if (daysLong > Integer.MAX_VALUE) throw new BizException("统计时间段过长");
+        int days = (int) daysLong;
         List<Dish> dishes = dishMapper.selectList(new LambdaQueryWrapper<Dish>().eq(Dish::getStatus, 1));
-        int capacity = dishes.stream().mapToInt(d -> d.getCapacityLimit() == null ? 0 : d.getCapacityLimit()).sum();
+        long dailyCapacity = dishes.stream().mapToLong(d -> d.getCapacityLimit() == null ? 0 : d.getCapacityLimit()).sum();
+        int capacity = (int) Math.min(Integer.MAX_VALUE, dailyCapacity * days);
         SimulationVO vo = new SimulationVO();
-        vo.setMealDate(mealDate == null ? LocalDate.now() : mealDate);
+        vo.setMealDate(startDate);
+        vo.setStartDate(startDate);
+        vo.setEndDate(endDate);
+        vo.setDays(days);
         vo.setMealType(mealType);
         vo.setCapacity(capacity);
         long qty = 0;
         long orders = 0;
-        for (Order o : validOrders(mealType, null, mealDate)) {
+        for (Order o : validOrders(mealType, null, startDate, endDate)) {
             orders++;
             qty += o.getQuantity() == null ? 0 : o.getQuantity();
         }
@@ -204,14 +243,17 @@ public class SummaryStatService {
         double ratio = capacity <= 0 ? 0 : (double) demand / capacity;
         for (Dish d : byCap) {
             int cap = d.getCapacityLimit() == null ? 0 : d.getCapacityLimit();
+            long periodCapacity = (long) cap * days;
+            long estimatedLoad = Math.ceil(periodCapacity * ratio) > Integer.MAX_VALUE
+                    ? Integer.MAX_VALUE : (long) Math.ceil(periodCapacity * ratio);
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("dishId", d.getId());
             row.put("dishName", d.getDishName());
-            row.put("capacity", cap);
-            row.put("estimatedLoad", (int) Math.ceil(cap * ratio));
-            row.put("overflow", Math.ceil(cap * ratio) > cap);
+            row.put("capacity", periodCapacity);
+            row.put("estimatedLoad", estimatedLoad);
+            row.put("overflow", estimatedLoad > periodCapacity);
             details.add(row);
-            if (ratio > 1.0 && cap > 0) {
+            if (ratio > 1.0 && periodCapacity > 0) {
                 vo.getWarnings().add("菜品[" + d.getDishName() + "]预估负载超过自身产能");
             }
         }
@@ -248,6 +290,10 @@ public class SummaryStatService {
     }
 
     private List<Order> validOrders(String mealType, String status, LocalDate mealDate) {
+        return validOrders(mealType, status, mealDate, mealDate);
+    }
+
+    private List<Order> validOrders(String mealType, String status, LocalDate startDate, LocalDate endDate) {
         LambdaQueryWrapper<Order> q = new LambdaQueryWrapper<Order>().ne(Order::getStatus, "CANCELED");
         if (mealType != null && !mealType.isBlank()) {
             q.eq(Order::getMealType, mealType);
@@ -255,9 +301,8 @@ public class SummaryStatService {
         if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status)) {
             q.eq(Order::getStatus, status);
         }
-        if (mealDate != null) {
-            q.eq(Order::getMealDate, mealDate);
-        }
+        if (startDate != null) q.ge(Order::getMealDate, startDate);
+        if (endDate != null) q.le(Order::getMealDate, endDate);
         return orderMapper.selectList(q);
     }
 
