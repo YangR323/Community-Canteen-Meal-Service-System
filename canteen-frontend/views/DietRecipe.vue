@@ -46,13 +46,13 @@
 
     <table>
       <thead>
-        <tr><th>ID</th><th>食谱名称</th><th>周次</th><th>日期</th><th>目标标签</th><th>餐次</th><th>菜品</th><th>热量</th><th>成本</th><th>状态</th><th>操作</th></tr>
+        <tr><th>ID</th><th>食谱名称</th><th>周次</th><th>日期</th><th>目标标签</th><th>餐次</th><th>菜品</th><th>菜品类型</th><th>热量</th><th>成本</th><th>状态</th><th>操作</th></tr>
       </thead>
       <tbody>
         <template v-for="r in list" :key="r.id">
           <tr>
             <td>{{ r.id }}</td><td>{{ r.recipeName }}</td><td>{{ r.weekNo }}</td><td>{{ r.mealDate }}</td>
-            <td>{{ tagName(r.targetTagId) }}</td><td>{{ mealTypeName(r.mealType) }}</td><td>{{ dishNames(r.dishIds) }}</td>
+            <td>{{ tagName(r.targetTagId) }}</td><td>{{ mealTypeName(r.mealType) }}</td><td>{{ dishNames(r.dishIds) }}</td><td>{{ dishCategories(r.dishIds) }}</td>
             <td>{{ r.totalKcal }}</td><td>{{ r.totalCost }}</td>
             <td><span :class="['badge', r.status]">{{ statusName(r.status) }}</span><span v-if="r.confirmBy" class="sub">确认人：{{ r.confirmByName || r.confirmBy }}</span></td>
             <td>
@@ -64,7 +64,7 @@
             </td>
           </tr>
           <tr v-if="(canEdit || canConfirm) && editingId === r.id">
-            <td colspan="11" class="edit-cell">
+            <td colspan="12" class="edit-cell">
               <div class="row">
                 <label class="field">食谱名称<input v-model="editForm.recipeName" /></label>
                 <label class="field">日期<input v-model="editForm.mealDate" type="date" /></label>
@@ -97,7 +97,7 @@
             </td>
           </tr>
           <tr v-if="canEdit && deleteTarget && deleteTarget.id === r.id">
-            <td colspan="11" class="edit-cell">
+            <td colspan="12" class="edit-cell">
               <div class="row">
                 <span>确认删除食谱「<b>{{ deleteTarget.recipeName }}</b>」吗？此操作不可恢复。</span>
                 <button class="danger" @click="confirmDelete(deleteTarget)">确认删除</button>
@@ -107,7 +107,7 @@
             </td>
           </tr>
           <tr v-if="canAction(actionType) && actionTarget && actionTarget.id === r.id">
-            <td colspan="11" class="edit-cell">
+            <td colspan="12" class="edit-cell">
               <div class="row">
                 <span>{{ actionTitle }}</span>
                 <input v-model="actionForm.opinion" :placeholder="actionPlaceholder" style="min-width:280px" />
@@ -118,7 +118,7 @@
             </td>
           </tr>
         </template>
-        <tr v-if="!list.length"><td colspan="11" class="empty">暂无食谱数据</td></tr>
+        <tr v-if="!list.length"><td colspan="12" class="empty">暂无食谱数据</td></tr>
       </tbody>
     </table>
 
@@ -130,13 +130,13 @@
         </div>
         <p class="modal-tip">勾选需要加入食谱的菜品，可多选；下方实时汇总所选菜品的总价格与总营养成分。</p>
         <div class="dish-list">
-          <label v-for="d in dishes" :key="d.id" class="dish-item">
+          <label v-for="d in availableDishes" :key="d.id" class="dish-item">
             <input type="checkbox" :value="d.id" v-model="pickerSelected" />
             <span class="dish-name">{{ d.dishName }}</span>
             <span class="dish-meta">{{ d.category }} · {{ d.unitCost }}元 · {{ nutritionOf(d.id).kcal }} kcal</span>
             <span class="dish-meta">{{ nutritionOf(d.id).protein }}g 蛋白 / {{ nutritionOf(d.id).fat }}g 脂 / {{ nutritionOf(d.id).carb }}g 碳水 / {{ nutritionOf(d.id).sodium }}mg 钠 / {{ nutritionOf(d.id).fiber }}g 纤维</span>
           </label>
-          <div v-if="!dishes.length" class="empty">暂无可用菜品</div>
+          <div v-if="!availableDishes.length" class="empty">暂无可用菜品</div>
         </div>
         <div v-if="pickerTargetTag" class="picker-rule">
           <span>目标约束：热量 {{ pickerTargetTag.minKcal }}~{{ pickerTargetTag.maxKcal }} kcal，成本上限 {{ pickerTargetTag.maxCost }} 元</span>
@@ -283,7 +283,7 @@ function confirmPicker() {
     formError.value = '请至少选择一个菜品'
     return
   }
-  editForm.dishIds = dishes.value.filter((d) => pickerSelected.value.includes(d.id)).map((d) => d.id)
+  editForm.dishIds = availableDishes.value.filter((d) => pickerSelected.value.includes(d.id)).map((d) => d.id)
   pickerVisible.value = false
 }
 
@@ -319,12 +319,19 @@ function dishNames(ids: any) {
   if (!ids) return ''
   return String(ids).split(',').map((s) => s.trim()).filter(Boolean).map((s) => dishes.value.find((d) => String(d.id) === s)?.dishName || `#${s}`).join('、')
 }
+function dishCategories(ids: any) {
+  if (!ids) return '-'
+  const categories = String(ids).split(',').map((s) => s.trim()).filter(Boolean)
+    .map((s) => dishes.value.find((d) => String(d.id) === s)?.category).filter(Boolean)
+  return [...new Set(categories)].join('、') || '-'
+}
+const availableDishes = computed(() => dishes.value.filter((d: any) => Number(d.status) === 1))
 
 async function loadDict() {
   try {
     const [t, d, n]: any[] = await Promise.all([
       canGenerate.value ? request.get('/api/base/tags') : Promise.resolve({ data: { list: [] } }),
-      canGenerate.value ? request.get('/api/base/dishes', { params: { status: 1 } }) : Promise.resolve({ data: { list: [] } }),
+      request.get('/api/base/dishes'),
       canGenerate.value ? request.get('/api/base/nutrition') : Promise.resolve({ data: [] })
     ])
     tags.value = (t.data?.list || []).filter((x: any) => x.status === 1)
