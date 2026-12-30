@@ -1,0 +1,458 @@
+{
+  "version": "1.1.0",
+  "trainedAt": "2026-12-30",
+  "randomSeed": 42,
+  "dataSource": {
+    "realSnapshot": {
+      "resident": 9,
+      "health_tag": 7,
+      "dish": 32,
+      "nutrition": 32,
+      "recipe": 18,
+      "canteen_order": 14,
+      "audit_log": 1741,
+      "canteen_user": 8,
+      "account_apply": 1,
+      "meal_review": 4,
+      "meal_review_followup": 3
+    },
+    "realOrders": {
+      "total": 14,
+      "maxDate": "2026-12-22",
+      "minDate": "2026-03-16",
+      "byStatus": {
+        "CANCELED": 5,
+        "COMPLETED": 9
+      },
+      "byMeal": {
+        "LUNCH": {
+          "orders": 14,
+          "portions": 14
+        }
+      },
+      "byPopulation": [
+        {
+          "specialPopulation": 0,
+          "orders": 8,
+          "portions": 8
+        },
+        {
+          "specialPopulation": 1,
+          "orders": 6,
+          "portions": 6
+        }
+      ]
+    },
+    "realReviews": {
+      "byScore": [
+        {
+          "score": 2,
+          "count": 2,
+          "withText": 1
+        },
+        {
+          "score": 4,
+          "count": 2,
+          "withText": 1
+        }
+      ],
+      "withTextCount": 2
+    },
+    "trainingData": "仅合成演示数据；真实库只读用于统计与真实菜品/健康标签目录。",
+    "sufficient": {
+      "ordersUsableForTimeSeries": false,
+      "textReviewsUsableForTraining": false,
+      "note": "真实数据不足时仅使用固定随机种子合成演示数据，并在界面与报告中明确标注。"
+    }
+  },
+  "sentiment": {
+    "type": "text_classification",
+    "task": "满意度文字情绪三分类（负面/中性/正面）+ NMF主题关键词",
+    "model": "TF-IDF(char 2-4gram) + LogisticRegression; NMF 6 topics",
+    "labelRule": "合成演示文本；真实星级弱标签仅作口径参考。真实库2条评价均无文字反馈，无法训练。",
+    "sampleCount": 1080,
+    "trainCount": 864,
+    "testCount": 216,
+    "classDistribution": {
+      "NEUTRAL": 360,
+      "NEGATIVE": 360,
+      "POSITIVE": 360
+    },
+    "metrics": {
+      "model": {
+        "accuracy": 1.0,
+        "precisionMacro": 1.0,
+        "recallMacro": 1.0,
+        "f1Macro": 1.0,
+        "perClass": {
+          "NEGATIVE": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 72
+          },
+          "NEUTRAL": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 68
+          },
+          "POSITIVE": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 76
+          }
+        },
+        "negativeRecall": 1.0
+      },
+      "ruleBaseline": {
+        "accuracy": 0.713,
+        "precisionMacro": 0.7667,
+        "recallMacro": 0.7097,
+        "f1Macro": 0.712,
+        "perClass": {
+          "NEGATIVE": {
+            "precision": 1.0,
+            "recall": 0.5694,
+            "f1": 0.7257,
+            "support": 72
+          },
+          "NEUTRAL": {
+            "precision": 0.6714,
+            "recall": 0.6912,
+            "f1": 0.6812,
+            "support": 68
+          },
+          "POSITIVE": {
+            "precision": 0.6286,
+            "recall": 0.8684,
+            "f1": 0.7293,
+            "support": 76
+          }
+        },
+        "negativeRecall": 0.5694
+      }
+    },
+    "topics": [
+      {
+        "topicId": 0,
+        "label": "包装",
+        "topTerms": [
+          "包装",
+          "干净",
+          "洒",
+          "整洁",
+          "严实",
+          "保温",
+          "漏",
+          "餐盒",
+          "盖子",
+          "破损"
+        ]
+      },
+      {
+        "topicId": 1,
+        "label": "温度",
+        "topTerms": [
+          "温度",
+          "热",
+          "新鲜",
+          "不多",
+          "热腾腾",
+          "凉了",
+          "温热",
+          "温度刚好",
+          "热乎",
+          "及时"
+        ]
+      },
+      {
+        "topicId": 2,
+        "label": "营养",
+        "topTerms": [
+          "营养",
+          "搭配",
+          "均衡",
+          "单一",
+          "太甜",
+          "荤素",
+          "全面",
+          "清淡",
+          "丰富",
+          "健康"
+        ]
+      },
+      {
+        "topicId": 3,
+        "label": "配送",
+        "topTerms": [
+          "配送",
+          "服务",
+          "服务态度",
+          "准时",
+          "送餐",
+          "送到",
+          "很快",
+          "及时",
+          "热",
+          "等了"
+        ]
+      },
+      {
+        "topicId": 4,
+        "label": "分量",
+        "topTerms": [
+          "分量",
+          "够吃",
+          "吃不饱",
+          "很足",
+          "太少",
+          "不够吃",
+          "口味",
+          "油",
+          "健康",
+          "餐盒"
+        ]
+      },
+      {
+        "topicId": 5,
+        "label": "口味",
+        "topTerms": [
+          "味道",
+          "口味",
+          "太淡",
+          "餐盒",
+          "洒",
+          "破损",
+          "盖子",
+          "严实",
+          "漏",
+          "香"
+        ]
+      }
+    ],
+    "limitations": [
+      "合成文本模板较规整，指标不代表真实评价效果。",
+      "主题标签由主题词人工映射；未见明显关键词时主题为空。",
+      "未使用jieba（离线安装下载超时），改用中文1-2/2-4字符n-gram。"
+    ]
+  },
+  "demand": {
+    "type": "regression",
+    "task": "未来7天、每天、每餐次、普通/特殊人群的订餐份数",
+    "model": "Ridge Regression (StandardScaler)",
+    "labelRule": "固定种子合成历史订单；真实订单仅14条且仅5个日期，不足以做时间序列训练。",
+    "sampleCount": 2190,
+    "trainCount": 2022,
+    "testCount": 168,
+    "split": "按日期时间切分：最后28天为测试集，不随机打乱",
+    "metrics": {
+      "model": {
+        "mae": 3.7027,
+        "rmse": 4.866
+      },
+      "ruleBaseline": {
+        "mae": 5.2474,
+        "rmse": 7.1669
+      },
+      "byGroup": {
+        "normal": {
+          "model": {
+            "mae": 4.446,
+            "rmse": 5.8484
+          },
+          "ruleBaseline": {
+            "mae": 6.8656,
+            "rmse": 8.9476
+          }
+        },
+        "special": {
+          "model": {
+            "mae": 2.9594,
+            "rmse": 3.6266
+          },
+          "ruleBaseline": {
+            "mae": 3.6293,
+            "rmse": 4.7613
+          }
+        }
+      }
+    },
+    "featureImportance": [
+      {
+        "feature": "mealBreakfast",
+        "label": "早餐",
+        "coefficient": -27.601,
+        "direction": "负向"
+      },
+      {
+        "feature": "isSpecial",
+        "label": "特殊人群",
+        "coefficient": -22.086,
+        "direction": "负向"
+      },
+      {
+        "feature": "mealDinner",
+        "label": "晚餐",
+        "coefficient": -17.897,
+        "direction": "负向"
+      },
+      {
+        "feature": "specialXBreakfast",
+        "label": "特殊人群×早餐",
+        "coefficient": 10.462,
+        "direction": "正向"
+      },
+      {
+        "feature": "specialXDinner",
+        "label": "特殊人群×晚餐",
+        "coefficient": 6.588,
+        "direction": "正向"
+      },
+      {
+        "feature": "isWeekend",
+        "label": "周末",
+        "coefficient": -3.453,
+        "direction": "负向"
+      }
+    ],
+    "limitations": [
+      "预测为合成演示数据上的效果，不代表真实食堂预测精度。",
+      "未包含天气、节假日、价格、营销活动和真实备餐产能；上线前需用更长的真实历史重训。"
+    ]
+  },
+  "recommendation": {
+    "type": "ranking",
+    "task": "规则过滤后的合规菜品组合排序",
+    "model": "LogisticRegression (StandardScaler)",
+    "labelRule": "固定种子合成接受标签（由热量、成本、营养、搭配启发式加噪生成，仅用于演示排序流程）",
+    "sampleCount": 26587,
+    "trainCount": 21330,
+    "testCount": 5257,
+    "split": "按菜品组合分组，20%组合留出测试，避免同一组合跨标签泄漏",
+    "legalComboCountByTag": {
+      "1": 19502,
+      "2": 10,
+      "3": 5,
+      "4": 2,
+      "5": 7068
+    },
+    "zeroLegalComboTags": [],
+    "metrics": {
+      "ranking": {
+        "model": {
+          "k": 10,
+          "precisionAtK": 0.8167,
+          "recallAtK": 0.6039,
+          "f1AtK": 0.4791,
+          "groups": 5
+        },
+        "ruleBaseline": {
+          "k": 10,
+          "precisionAtK": 0.6967,
+          "recallAtK": 0.6027,
+          "f1AtK": 0.4768,
+          "groups": 5
+        }
+      },
+      "classificationAt05": {
+        "accuracy": 0.9374,
+        "precision": 0.9321,
+        "recall": 0.9437,
+        "f1": 0.9379
+      }
+    },
+    "coefficients": [
+      {
+        "feature": "sodium",
+        "label": "钠",
+        "coefficient": -5.861,
+        "direction": "负向"
+      },
+      {
+        "feature": "variety",
+        "label": "菜品类别多样性",
+        "coefficient": 2.293,
+        "direction": "正向"
+      },
+      {
+        "feature": "fiber",
+        "label": "膳食纤维",
+        "coefficient": 2.193,
+        "direction": "正向"
+      },
+      {
+        "feature": "protein",
+        "label": "蛋白质",
+        "coefficient": 1.623,
+        "direction": "正向"
+      },
+      {
+        "feature": "fat",
+        "label": "脂肪",
+        "coefficient": -1.4,
+        "direction": "负向"
+      },
+      {
+        "feature": "costRatio",
+        "label": "预算占用",
+        "coefficient": -1.101,
+        "direction": "负向"
+      },
+      {
+        "feature": "kcalDeviationRatio",
+        "label": "热量偏离目标",
+        "coefficient": -1.024,
+        "direction": "负向"
+      },
+      {
+        "feature": "stapleCount",
+        "label": "主食数量",
+        "coefficient": 0.717,
+        "direction": "正向"
+      },
+      {
+        "feature": "vegCount",
+        "label": "素菜数量",
+        "coefficient": -0.379,
+        "direction": "负向"
+      },
+      {
+        "feature": "dishCount",
+        "label": "菜品数量",
+        "coefficient": 0.373,
+        "direction": "正向"
+      },
+      {
+        "feature": "meatCount",
+        "label": "荤菜数量",
+        "coefficient": -0.275,
+        "direction": "负向"
+      },
+      {
+        "feature": "soupCount",
+        "label": "汤品数量",
+        "coefficient": 0.16,
+        "direction": "正向"
+      }
+    ],
+    "hardConstraints": [
+      "健康标签启用且非测试标签",
+      "菜品启用且排除名称含测试的菜品",
+      "不含健康标签禁忌食材/禁忌标签",
+      "总热量在标签范围",
+      "总蛋白质/脂肪/碳水/钠/膳食纤维满足标签配置的上下限（留空不限）",
+      "总成本不超过标签预算且不超过单餐30元上限",
+      "每份组合由3或4道不同菜品组成"
+    ],
+    "softPreference": "主食/汤品为软偏好，素菜与荤菜数量灵活：合成效用对“有主食”“有汤品”加分，但两者都不是硬性门槛。",
+    "limitations": [
+      "真实历史订单不足且无显式推荐曝光/反馈，排序模型只在合成偏好标签上验证。",
+      "推荐仅对合规组合做排序，硬约束由规则层保证；不能自动发布或替代营养师。",
+      "规则基线为热量偏差为主的简单排序，并非完整求解器内部流程的复刻。",
+      "结构偏好来自人工设定的合成标签，不代表居民真实口味或营养疗效。",
+      "部分标签在当前总营养阈值下可能没有合法的 3/4 菜组合；零候选标签不参与排序指标平均，需营养师调整阈值或改用人工作选。"
+    ]
+  }
+}

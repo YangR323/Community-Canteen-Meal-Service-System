@@ -2,6 +2,7 @@ package com.canteen.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.canteen.common.BizException;
+import com.canteen.config.AiProperties;
 import com.canteen.entity.CanteenUser;
 import com.canteen.mapper.CanteenUserMapper;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +28,7 @@ public class AuthService {
 
     private final CanteenUserMapper userMapper;
     private final PermissionService permissionService;
+    private final AiProperties aiProperties;
 
     public Map<String, Object> login(String username, String password) {
         if (username == null || password == null) {
@@ -71,6 +73,9 @@ public class AuthService {
         info.put("residentId", user.getResidentId());
         info.put("permissions", permissionService.permissions(role));
         info.put("home", permissionService.home(role));
+        // [AI-FEATURE-BEGIN]
+        info.put("aiEnabled", aiProperties.isEnabled());
+        // [AI-FEATURE-END]
         if (token == null) {
             info.remove("token");
         }

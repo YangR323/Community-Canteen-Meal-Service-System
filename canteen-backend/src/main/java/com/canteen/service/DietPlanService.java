@@ -125,6 +125,8 @@ public class DietPlanService {
             }
             chosen = result.best;
         }
+        // 自选菜品与自动求解都必须先通过同一套配餐规则。
+        ruleEngine.assertOk(ruleEngine.check(tag, chosen));
         BigDecimal totalKcal = ruleEngine.totalKcal(chosen);
         BigDecimal totalCost = ruleEngine.totalCost(chosen);
         String mt = normalizeMealType(mealType);
@@ -374,6 +376,8 @@ public class DietPlanService {
             }
             chosen = result.best;
         }
+        // 修改菜品组合同样必须通过热量、成本及禁忌配餐规则。
+        ruleEngine.assertOk(ruleEngine.check(tag, chosen));
         String oldDishes = recipe.getDishIds();
         BigDecimal oldKcal = recipe.getTotalKcal();
         BigDecimal oldCost = recipe.getTotalCost();
@@ -433,7 +437,7 @@ public class DietPlanService {
     private static final BigDecimal TIE_WEIGHT = new BigDecimal("0.001");
     private static final BigDecimal BEST_ZERO = new BigDecimal("-1");
 
-    /** 并行双目标求解：外层按首选菜品并行为 ForkJoin 任务，内层枚举剩余组合，汇总后取 (成本, 热量偏差) 最优。 */
+    /** 并行双目标求解：外层按首选菜品并行为 ForkJoin 任务，内层枚举剩余组合；先满足禁忌、热量、总营养与成本硬约束，再取 (成本, 热量偏差) 最优。 */
     private SolveResult solve(HealthTag tag) {
         List<Dish> all = new ArrayList<>(dishMapper.selectList(null));
         all.removeIf(d -> d.getStatus() == null || d.getStatus() != 1);
@@ -453,12 +457,19 @@ public class DietPlanService {
 
         double[] kcal = new double[n];
         double[] cost = new double[n];
+        // [蛋白质, 脂肪, 碳水, 钠, 膳食纤维]；缺失值用 NaN 表示，配置了限制时不能通过。
+        double[][] nutrients = new double[5][n];
         boolean[] banned = new boolean[n];
         List<String> forbids = ruleEngine.split(tag.getForbiddenIngredients());
         for (int i = 0; i < n; i++) {
             Dish d = all.get(i);
             Nutrition nu = nutrition.get(d.getId());
-            kcal[i] = nu == null || nu.getKcal() == null ? 0 : nu.getKcal().doubleValue();
+            kcal[i] = nutrientValue(nu == null ? null : nu.getKcal());
+            nutrients[0][i] = nutrientValue(nu == null ? null : nu.getProtein());
+            nutrients[1][i] = nutrientValue(nu == null ? null : nu.getFat());
+            nutrients[2][i] = nutrientValue(nu == null ? null : nu.getCarb());
+            nutrients[3][i] = nutrientValue(nu == null ? null : nu.getSodium());
+            nutrients[4][i] = nutrientValue(nu == null ? null : nu.getFiber());
             cost[i] = d.getUnitCost() == null ? 0 : d.getUnitCost().doubleValue();
             for (String f : forbids) {
                 if ((d.getTabooTags() != null && d.getTabooTags().contains(f))
@@ -469,11 +480,13 @@ public class DietPlanService {
                 }
             }
         }
+        double[] minNutrients = limitOrNone(tag.getMinProtein(), tag.getMinFat(), tag.getMinCarb(), tag.getMinSodium(), tag.getMinFiber());
+        double[] maxNutrients = limitOrNone(tag.getMaxProtein(), tag.getMaxFat(), tag.getMaxCarb(), tag.getMaxSodium(), tag.getMaxFiber());
         // 外层按首选菜品并行（ForkJoinPool），内层顺序枚举，最后合并最优解
         List<BranchTask> tasks = new ArrayList<>();
         for (int start = 0; start <= n - k; start++) {
             if (!banned[start]) {
-                tasks.add(new BranchTask(start, kcal, cost, banned, n, k, minK, maxK, maxCost, target));
+                tasks.add(new BranchTask(start, kcal, cost, nutrients, banned, n, k, minK, maxK, maxCost, target, minNutrients, maxNutrients));
             }
         }
         if (tasks.isEmpty()) {
@@ -505,7 +518,7 @@ public class DietPlanService {
             }
         }
         if (bestIdx == null) {
-            return SolveResult.fail(lastReason == null ? "无可行组合（禁忌/热量/成本约束过严）" : lastReason);
+            return SolveResult.fail(lastReason == null ? "无可行组合（禁忌/热量/总营养/成本约束过严）" : lastReason);
         }
         List<Dish> chosen = new ArrayList<>();
         for (int i : bestIdx) {
@@ -514,11 +527,25 @@ public class DietPlanService {
         return new SolveResult(chosen, null);
     }
 
+    private static double nutrientValue(BigDecimal value) {
+        return value == null ? Double.NaN : value.doubleValue();
+    }
+
+    /** -1 表示该方向不设限。 */
+    private static double[] limitOrNone(BigDecimal... values) {
+        double[] out = new double[values.length];
+        for (int i = 0; i < values.length; i++) {
+            out[i] = values[i] == null ? -1 : values[i].doubleValue();
+        }
+        return out;
+    }
+
     /** 单个首选菜品分支的求解任务：固定首位 start 后枚举剩余 k-1 个菜品。 */
     private final class BranchTask extends java.util.concurrent.RecursiveTask<Object> {
         private final int start;
         private final double[] kcal;
         private final double[] cost;
+        private final double[][] nutrients;
         private final boolean[] banned;
         private final int n;
         private final int k;
@@ -526,15 +553,20 @@ public class DietPlanService {
         private final double maxK;
         private final double maxCost;
         private final double target;
+        private final double[] minNutrients;
+        private final double[] maxNutrients;
+        private static final String[] NUTRIENT_NAMES = {"总蛋白质", "总脂肪", "总碳水化合物", "总钠", "总膳食纤维"};
+        private static final String[] NUTRIENT_UNITS = {"g", "g", "g", "mg", "g"};
         private BigDecimal bestScore = BEST_ZERO;
         private int[] bestIdx;
         private String lastReason;
 
-        BranchTask(int start, double[] kcal, double[] cost, boolean[] banned, int n, int k,
-                   double minK, double maxK, double maxCost, double target) {
+        BranchTask(int start, double[] kcal, double[] cost, double[][] nutrients, boolean[] banned, int n, int k,
+                   double minK, double maxK, double maxCost, double target, double[] minNutrients, double[] maxNutrients) {
             this.start = start;
             this.kcal = kcal;
             this.cost = cost;
+            this.nutrients = nutrients;
             this.banned = banned;
             this.n = n;
             this.k = k;
@@ -542,20 +574,28 @@ public class DietPlanService {
             this.maxK = maxK;
             this.maxCost = maxCost;
             this.target = target;
+            this.minNutrients = minNutrients;
+            this.maxNutrients = maxNutrients;
         }
 
         @Override
         protected Object compute() {
             int[] idx = new int[k];
             idx[0] = start;
-            double[] sum = new double[]{kcal[start], cost[start]};
-            enumerate(idx, 1, start + 1, n, k, sum, kcal, cost, banned, minK, maxK, maxCost, target);
+            double[] sum = new double[7];
+            sum[0] = kcal[start];
+            sum[1] = cost[start];
+            for (int j = 0; j < 5; j++) sum[2 + j] = nutrients[j][start];
+            enumerate(idx, 1, start + 1, sum);
             return null;
         }
 
-        private void enumerate(int[] idx, int d, int from, int n, int k, double[] sum, double[] kcal, double[] cost, boolean[] banned,
-                               double minK, double maxK, double maxCost, double target) {
+        private void enumerate(int[] idx, int d, int from, double[] sum) {
             if (d == k) {
+                if (Double.isNaN(sum[0])) {
+                    lastReason = "所选菜品缺少热量数据";
+                    return;
+                }
                 if (sum[0] < minK - 1e-6) {
                     lastReason = "热量低于最低约束：" + sum[0] + " < " + minK;
                     return;
@@ -567,6 +607,22 @@ public class DietPlanService {
                 if (sum[1] > maxCost + 1e-6) {
                     lastReason = "成本超过约束：" + sum[1] + " > " + maxCost;
                     return;
+                }
+                for (int j = 0; j < 5; j++) {
+                    boolean limited = minNutrients[j] >= 0 || maxNutrients[j] >= 0;
+                    if (!limited) continue;
+                    if (Double.isNaN(sum[2 + j])) {
+                        lastReason = "所选菜品缺少" + NUTRIENT_NAMES[j] + "数据，无法校验限制";
+                        return;
+                    }
+                    if (minNutrients[j] >= 0 && sum[2 + j] < minNutrients[j] - 1e-6) {
+                        lastReason = NUTRIENT_NAMES[j] + "低于最低约束：" + sum[2 + j] + NUTRIENT_UNITS[j] + " < " + minNutrients[j] + NUTRIENT_UNITS[j];
+                        return;
+                    }
+                    if (maxNutrients[j] >= 0 && sum[2 + j] > maxNutrients[j] + 1e-6) {
+                        lastReason = NUTRIENT_NAMES[j] + "超过上限：" + sum[2 + j] + NUTRIENT_UNITS[j] + " > " + maxNutrients[j] + NUTRIENT_UNITS[j];
+                        return;
+                    }
                 }
                 BigDecimal score = BigDecimal.valueOf(sum[1]).setScale(4, RoundingMode.HALF_UP)
                         .add(BigDecimal.valueOf(Math.abs(sum[0] - target)).multiply(TIE_WEIGHT).setScale(4, RoundingMode.HALF_UP));
@@ -583,9 +639,11 @@ public class DietPlanService {
                 idx[d] = i;
                 sum[0] += kcal[i];
                 sum[1] += cost[i];
-                enumerate(idx, d + 1, i + 1, n, k, sum, kcal, cost, banned, minK, maxK, maxCost, target);
+                for (int j = 0; j < 5; j++) sum[2 + j] += nutrients[j][i];
+                enumerate(idx, d + 1, i + 1, sum);
                 sum[0] -= kcal[i];
                 sum[1] -= cost[i];
+                for (int j = 0; j < 5; j++) sum[2 + j] -= nutrients[j][i];
             }
         }
     }

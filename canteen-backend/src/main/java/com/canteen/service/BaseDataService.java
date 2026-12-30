@@ -155,10 +155,19 @@ public class BaseDataService {
         if (dup != null && !dup.getId().equals(tag.getId())) {
             throw new BizException(409, "标签编码已存在：" + tag.getTagCode());
         }
+        if (tag.getMinKcal() != null && tag.getMinKcal().signum() < 0
+                || tag.getMaxKcal() != null && tag.getMaxKcal().signum() < 0) {
+            throw new BizException(400, "热量范围不能为负数");
+        }
         if (tag.getMinKcal() != null && tag.getMaxKcal() != null
                 && tag.getMinKcal().compareTo(tag.getMaxKcal()) > 0) {
             throw new BizException(400, "最低热量不能大于最高热量");
         }
+        validateNutrientLimit("蛋白质", tag.getMinProtein(), tag.getMaxProtein());
+        validateNutrientLimit("脂肪", tag.getMinFat(), tag.getMaxFat());
+        validateNutrientLimit("碳水化合物", tag.getMinCarb(), tag.getMaxCarb());
+        validateNutrientLimit("钠", tag.getMinSodium(), tag.getMaxSodium());
+        validateNutrientLimit("膳食纤维", tag.getMinFiber(), tag.getMaxFiber());
         if (tag.getId() == null) {
             tag.setStatus(tag.getStatus() == null ? 1 : tag.getStatus());
             healthTagMapper.insert(tag);
@@ -172,6 +181,15 @@ public class BaseDataService {
             PendingAuditContext.record(tag.getId(), "UpdateTag", String.valueOf(old.getStatus()), String.valueOf(tag.getStatus()), "", "", "修改健康标签：" + tag.getTagName());
         }
         return healthTagMapper.selectById(tag.getId());
+    }
+
+    private void validateNutrientLimit(String label, BigDecimal min, BigDecimal max) {
+        if (min != null && min.signum() < 0 || max != null && max.signum() < 0) {
+            throw new BizException(400, label + "限制不能为负数");
+        }
+        if (min != null && max != null && min.compareTo(max) > 0) {
+            throw new BizException(400, label + "下限不能大于上限");
+        }
     }
 
     /** 仅切换启停状态，不覆盖其它字段。 */

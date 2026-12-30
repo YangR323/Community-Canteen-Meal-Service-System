@@ -10,6 +10,9 @@ export interface AuthUser {
   residentId?: number | null
   permissions: string[]
   home: string
+  // [AI-FEATURE-BEGIN]
+  aiEnabled?: boolean
+  // [AI-FEATURE-END]
 }
 
 const TOKEN_KEY = 'token'
@@ -49,7 +52,10 @@ export function saveSession(data: AuthUser & { token?: string }) {
     roleName: data.roleName || data.role,
     residentId: data.residentId ?? null,
     permissions: [...data.permissions],
-    home: data.home
+    home: data.home,
+    // [AI-FEATURE-BEGIN]
+    aiEnabled: data.aiEnabled === true
+    // [AI-FEATURE-END]
   }
   auth.user = user
   auth.ready = true

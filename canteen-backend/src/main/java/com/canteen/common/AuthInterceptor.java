@@ -1,6 +1,7 @@
 package com.canteen.common;
 
 import com.canteen.entity.CanteenUser;
+import com.canteen.config.AiProperties;
 import com.canteen.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -18,6 +19,7 @@ import java.util.Set;
 public class AuthInterceptor implements HandlerInterceptor {
 
     private final AuthService authService;
+    private final AiProperties aiProperties;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -40,6 +42,31 @@ public class AuthInterceptor implements HandlerInterceptor {
 
         String uri = request.getRequestURI();
         String method = request.getMethod().toUpperCase();
+
+        // [AI-FEATURE-BEGIN]
+        // AI辅助：总开关关闭后直接拒绝，不请求Python；启用时按业务角色限制入口。
+        if (uri.startsWith("/api/ai")) {
+            if (!aiProperties.isEnabled()) {
+                throw new BizException(403, "AI辅助功能已关闭");
+            }
+            boolean admin = "ADMIN".equals(role);
+            boolean nutrition = "NUTRITIONIST".equals(role);
+            boolean kitchen = "KITCHEN".equals(role);
+            boolean resident = "RESIDENT".equals(role);
+            boolean recommend = uri.equals("/api/ai/recommend");
+            boolean recipeGenerate = uri.equals("/api/ai/recipes/candidates") || uri.equals("/api/ai/recipes/generate");
+            boolean forecast = uri.equals("/api/ai/forecast");
+            boolean review = uri.equals("/api/ai/review-analysis");
+            boolean read = uri.equals("/api/ai/status") || uri.equals("/api/ai/meta");
+            if (resident
+                    || ((recommend || recipeGenerate) && !(admin || nutrition))
+                    || (forecast && !(admin || nutrition || kitchen))
+                    || (review && !admin)
+                    || (!read && !recommend && !recipeGenerate && !forecast && !review)) {
+                throw new BizException(403, "当前角色无权使用该AI辅助功能");
+            }
+        }
+        // [AI-FEATURE-END]
 
         // 仅管理员：账号管理、审计与重试
         if (uri.startsWith("/api/users") || uri.startsWith("/api/stats/audit") || uri.startsWith("/api/stats/retry")) {

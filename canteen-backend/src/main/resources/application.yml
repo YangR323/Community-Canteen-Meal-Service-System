@@ -46,3 +46,12 @@ mybatis-plus:
 logging:
   level:
     com.canteen: debug
+
+# [AI-FEATURE-BEGIN]
+# 轻量 AI 辅助总开关：设为 false 后重启后端，隐藏入口并拒绝 /api/ai/**，不连接 Python。
+ai:
+  enabled: true
+  base-url: http://127.0.0.1:8001
+  connect-timeout-ms: 1500
+  read-timeout-ms: 20000
+# [AI-FEATURE-END]

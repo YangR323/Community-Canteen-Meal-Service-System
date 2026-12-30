@@ -38,13 +38,19 @@
           <label class="field">最多菜品数
             <input v-model="maxDishCount" type="number" min="1" max="8" style="width:80px" />
           </label>
-          <button class="plain" @click="solve">智能求解</button>
+          <!--  <button class="plain" @click="solve">智能求解</button>  -->
+          <button class="plain" @click="openGeneratePicker" :disabled="!tagId">自选菜品</button>
           <button @click="generate">生成食谱</button>
         </div>
+        <p class="generate-tip">未预选菜品时，“生成食谱”按当前目标标签自动求解；也可先“自选菜品”。下方 AI 辅助会先按每个启用健康标签给出首选候选，人工逐项勾选后才生成待确认食谱。自动求解、AI 生成和自选菜品都必须通过热量、成本、总营养、禁忌等配餐规则校验。</p>
         <div class="row" v-if="solved.length">
-          <span>求解菜品：</span>
+          <span>待生成菜品（{{ solved.length }} 道）：</span>
           <span v-for="d in solved" :key="d.id" class="chip">{{ d.dishName }}（{{ d.unitCost }}元）</span>
         </div>
+        <!-- [AI-FEATURE-BEGIN] 可关闭的AI辅助：各启用健康标签给出候选，人工勾选后生成待确认食谱。 -->
+        <AiRecommendPanel v-if="aiEnabled" :tags="tags" :date="generateDate" :meal-type="mealType"
+                          :default-max-dishes="Number(maxDishCount) || 4" @generated="onAiRecipesGenerated" />
+        <!-- [AI-FEATURE-END] -->
       </div>
     </template>
 
@@ -129,24 +135,26 @@
       </tbody>
     </table>
 
-    <div v-if="canEdit && pickerVisible" class="modal-mask" @click.self="closePicker">
+    <div v-if="(canEdit || canGenerate) && pickerVisible" class="modal-mask" @click.self="closePicker">
       <div class="modal">
         <div class="modal-head">
-          <b>菜品清单（多选）</b>
+          <b>{{ pickerMode === 'generate' ? '自选生成食谱的菜品（多选）' : '修改菜品（多选）' }}</b>
           <button class="plain" @click="closePicker">关闭</button>
         </div>
-        <p class="modal-tip">勾选需要加入食谱的菜品，可多选；下方实时汇总所选菜品的总价格与总营养成分。</p>
+        <p class="modal-tip">勾选需要加入食谱的菜品，可多选；下方实时汇总并按当前健康标签校验热量、成本、总营养和禁忌。加入后会超过上限的菜品标为不可选，需先取消已选菜品再调整；不满足时不能确定。</p>
         <div class="dish-list">
-          <label v-for="d in availableDishes" :key="d.id" class="dish-item">
-            <input type="checkbox" :value="d.id" v-model="pickerSelected" />
+          <label v-for="d in availableDishes" :key="d.id" :class="['dish-item', d.id && pickerBlockedReasons[Number(d.id)] ? 'blocked' : '']">
+            <input type="checkbox" :value="d.id" v-model="pickerSelected" :disabled="!!(d.id && pickerBlockedReasons[Number(d.id)])" />
             <span class="dish-name">{{ d.dishName }}</span>
             <span class="dish-meta">{{ d.category }} · {{ d.unitCost }}元 · {{ nutritionOf(d.id).kcal }} kcal</span>
+            <span v-if="d.tabooTags" class="dish-meta">禁忌标签：{{ d.tabooTags }}</span>
             <span class="dish-meta">{{ nutritionOf(d.id).protein }}g 蛋白 / {{ nutritionOf(d.id).fat }}g 脂 / {{ nutritionOf(d.id).carb }}g 碳水 / {{ nutritionOf(d.id).sodium }}mg 钠 / {{ nutritionOf(d.id).fiber }}g 纤维</span>
+            <span v-if="d.id && pickerBlockedReasons[Number(d.id)]" class="dish-blocked">不可选：{{ pickerBlockedReasons[Number(d.id)] }}</span>
           </label>
           <div v-if="!availableDishes.length" class="empty">暂无可用菜品</div>
         </div>
         <div v-if="pickerTargetTag" class="picker-rule">
-          <span>目标约束：热量 {{ pickerTargetTag.minKcal }}~{{ pickerTargetTag.maxKcal }} kcal，成本上限 {{ pickerTargetTag.maxCost }} 元</span>
+          <span>{{ pickerConstraintText }}</span>
           <span v-if="pickerHint" :class="['picker-hint', pickerOk ? 'ok' : 'bad']">{{ pickerHint }}</span>
         </div>
         <div class="picker-summary">
@@ -156,8 +164,13 @@
             总营养成分：热量 <b>{{ pickerTotalKcal }}</b> kcal，蛋白质 {{ pickerTotals.protein }} g，脂肪 {{ pickerTotals.fat }} g，碳水 {{ pickerTotals.carb }} g，钠 {{ pickerTotals.sodium }} mg，纤维 {{ pickerTotals.fiber }} g
           </span>
         </div>
+        <div v-if="pickerNutrientStatus.length" class="picker-nutrients">
+          <span v-for="item in pickerNutrientStatus" :key="item.key" :class="['nutrient-chip', item.state]">
+            {{ item.label }} <b>{{ item.value }}{{ item.unit }}</b> / {{ item.range }}{{ item.unit }} · {{ item.stateText }}
+          </span>
+        </div>
         <div class="modal-foot">
-          <button @click="confirmPicker" :disabled="!pickerSelected.length">确定选择</button>
+          <button @click="confirmPicker" :disabled="!pickerSelected.length || !pickerOk">确定选择</button>
           <button class="plain" @click="closePicker">取消</button>
         </div>
       </div>
@@ -166,9 +179,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import request from '../src/api/request'
-import { can } from '../src/auth'
+// [AI-FEATURE-BEGIN]
+import { auth, can } from '../src/auth'
+import AiRecommendPanel from '../src/components/AiRecommendPanel.vue'
+// [AI-FEATURE-END]
 
 const status = ref('')
 const now = new Date()
@@ -194,6 +210,9 @@ const canPublish = can('recipe:publish')
 const canWithdraw = can('recipe:withdraw')
 const canEdit = can('recipe:edit')
 const canGenerate = can('recipe:generate')
+// [AI-FEATURE-BEGIN]
+const aiEnabled = computed(() => auth.user?.aiEnabled === true)
+// [AI-FEATURE-END]
 
 const editingId = ref<number | null>(null)
 const editForm = reactive<any>({ recipeName: '', mealDate: '', mealType: 'LUNCH', dishIds: [] as number[], opinion: '' })
@@ -207,6 +226,7 @@ const nutritionMap = ref<Record<number, any>>({})
 
 // 菜品多选弹窗
 const pickerVisible = ref(false)
+const pickerMode = ref<'edit' | 'generate'>('edit')
 const pickerTarget = ref<any>(null)
 const pickerSelected = ref<number[]>([])
 const pickerInitial = ref<number[]>([])
@@ -214,6 +234,21 @@ const pickerInitial = ref<number[]>([])
 const round = (n: number, d = 2) => {
   const p = Math.pow(10, d)
   return Math.round((Number(n) || 0) * p) / p
+}
+const totalNutrientFields = [
+  { key: 'protein', label: '总蛋白质', unit: 'g', minKey: 'minProtein', maxKey: 'maxProtein' },
+  { key: 'fat', label: '总脂肪', unit: 'g', minKey: 'minFat', maxKey: 'maxFat' },
+  { key: 'carb', label: '总碳水化合物', unit: 'g', minKey: 'minCarb', maxKey: 'maxCarb' },
+  { key: 'sodium', label: '总钠', unit: 'mg', minKey: 'minSodium', maxKey: 'maxSodium' },
+  { key: 'fiber', label: '总膳食纤维', unit: 'g', minKey: 'minFiber', maxKey: 'maxFiber' }
+]
+const hasNumber = (v: any) => v !== null && v !== undefined && v !== ''
+const nutrientRange = (tag: any, field: any) => {
+  const min = tag?.[field.minKey]
+  const max = tag?.[field.maxKey]
+  if (!hasNumber(min) && !hasNumber(max)) return ''
+  if (hasNumber(min) && hasNumber(max)) return `${min}~${max}`
+  return hasNumber(min) ? `≥${min}` : `≤${max}`
 }
 function nutritionOf(id: number) {
   const n = nutritionMap.value[id] || {}
@@ -228,6 +263,7 @@ function nutritionOf(id: number) {
 }
 function sumFor(ids: number[]) {
   const total = { price: 0, kcal: 0, protein: 0, fat: 0, carb: 0, sodium: 0, fiber: 0 }
+  const missing = new Set<string>()
   let count = 0
   for (const id of new Set(ids)) {
     const d = dishes.value.find((x) => Number(x.id) === Number(id))
@@ -241,6 +277,10 @@ function sumFor(ids: number[]) {
     total.carb += Number(n.carb) || 0
     total.sodium += Number(n.sodium) || 0
     total.fiber += Number(n.fiber) || 0
+    if (!nutritionMap.value[Number(id)] || !hasNumber(n.kcal)) missing.add('kcal')
+    for (const field of totalNutrientFields) {
+      if (!hasNumber(n[field.key])) missing.add(field.key)
+    }
   }
   total.price = round(total.price)
   total.kcal = round(total.kcal)
@@ -249,7 +289,7 @@ function sumFor(ids: number[]) {
   total.carb = round(total.carb)
   total.sodium = round(total.sodium)
   total.fiber = round(total.fiber)
-  return { ...total, count }
+  return { ...total, count, missing }
 }
 
 const editDishes = computed(() => editForm.dishIds.map((id: number) => dishes.value.find((d) => Number(d.id) === Number(id))).filter(Boolean))
@@ -263,29 +303,140 @@ const pickerTotalCost = computed(() => pickerTotal.value.price)
 const pickerTotalKcal = computed(() => pickerTotal.value.kcal)
 const pickerTotals = computed(() => pickerTotal.value)
 const pickerTargetTag = computed(() => {
-  const id = pickerTarget.value?.targetTagId
-  return tags.value.find((t) => t.id === id) || null
+  const id = pickerMode.value === 'generate' ? tagId.value : pickerTarget.value?.targetTagId
+  return tags.value.find((t) => Number(t.id) === Number(id)) || null
+})
+function forbiddenKeywords(tag: any) {
+  return [...new Set(String(tag?.forbiddenIngredients || '').split(/[\s,，、;；]+/).filter(Boolean))]
+}
+function dishForbiddenKeyword(tag: any, dish: any) {
+  const text = [dish?.dishName, dish?.ingredients, dish?.tabooTags].map((value) => String(value || '')).join(' ')
+  return forbiddenKeywords(tag).find((keyword) => text.includes(keyword)) || ''
+}
+function ruleIssues(tag: any, ids: number[]) {
+  if (!tag || !ids.length) return []
+  const summary = sumFor(ids)
+  const issues: string[] = []
+  for (const id of new Set(ids.map(Number))) {
+    const dish = dishes.value.find((d) => Number(d.id) === Number(id))
+    if (!dish || Number(dish.status) !== 1) issues.push(`菜品已停用或不存在：#${id}`)
+  }
+  if (tag.minKcal != null && summary.kcal < Number(tag.minKcal)) issues.push(`热量低于下限 ${tag.minKcal} kcal`)
+  if (tag.maxKcal != null && summary.kcal > Number(tag.maxKcal)) issues.push(`热量超过上限 ${tag.maxKcal} kcal`)
+  if (tag.maxCost != null && summary.price > Number(tag.maxCost)) issues.push(`成本超过标签预算 ${tag.maxCost} 元`)
+  if (summary.price > 30) issues.push('总成本超过单餐上限 30 元')
+  if (summary.missing.has('kcal')) issues.push('所选菜品缺少热量营养数据，无法校验热量限制')
+  for (const keyword of forbiddenKeywords(tag)) {
+    const hit = ids.some((id) => {
+      const dish = dishes.value.find((d) => Number(d.id) === Number(id))
+      return dish && [dish.dishName, dish.ingredients, dish.tabooTags].some((value) => String(value || '').includes(keyword))
+    })
+    if (hit) issues.push(`包含禁忌食材：${keyword}`)
+  }
+  for (const field of totalNutrientFields) {
+    if (!nutrientRange(tag, field)) continue
+    const min = tag[field.minKey]
+    const max = tag[field.maxKey]
+    const value = Number(summary[field.key]) || 0
+    if (summary.missing.has(field.key)) {
+      issues.push(`所选菜品缺少${field.label}数据，无法校验${field.label}限制`)
+      continue
+    }
+    if (hasNumber(min) && value < Number(min)) issues.push(`${field.label}低于下限 ${min}${field.unit}（当前 ${summary[field.key]}${field.unit}）`)
+    if (hasNumber(max) && value > Number(max)) issues.push(`${field.label}超过上限 ${max}${field.unit}（当前 ${summary[field.key]}${field.unit}）`)
+  }
+  return issues
+}
+const pickerConstraintText = computed(() => {
+  const t = pickerTargetTag.value
+  if (!t) return ''
+  const parts = [`热量 ${t.minKcal ?? 350}~${t.maxKcal ?? 800} kcal`, `成本上限 ${t.maxCost ?? 30} 元`]
+  for (const field of totalNutrientFields) {
+    const range = nutrientRange(t, field)
+    if (range) parts.push(`${field.label} ${range}${field.unit}`)
+  }
+  return '目标约束：' + parts.join('；')
+})
+const pickerNutrientStatus = computed(() => {
+  const t = pickerTargetTag.value
+  if (!t || !pickerSelected.value.length) return []
+  const totals = pickerTotal.value
+  return totalNutrientFields.flatMap((field) => {
+    const range = nutrientRange(t, field)
+    if (!range) return []
+    const value = totals[field.key]
+    const min = t[field.minKey]
+    const max = t[field.maxKey]
+    let state = 'ok'
+    let stateText = '符合'
+    if (totals.missing.has(field.key)) {
+      state = 'missing'
+      stateText = '缺少数据'
+    } else if (hasNumber(min) && value < Number(min)) {
+      state = 'low'
+      stateText = `低于下限 ${round(Number(min) - value)}`
+    } else if (hasNumber(max) && value > Number(max)) {
+      state = 'high'
+      stateText = `超过上限 ${round(value - Number(max))}`
+    }
+    return [{ ...field, value, range, state, stateText }]
+  })
+})
+function blockedReason(tag: any, dish: any, totals: ReturnType<typeof sumFor>) {
+  if (!tag || !dish) return ''
+  const forbidden = dishForbiddenKeyword(tag, dish)
+  if (forbidden) return `含禁忌食材「${forbidden}」`
+  const raw = nutritionMap.value[Number(dish.id)]
+  if (!raw || !hasNumber(raw.kcal)) return '缺少营养数据'
+  const missingLabels = totalNutrientFields.filter((field) => nutrientRange(tag, field) && !hasNumber(raw[field.key])).map((field) => field.label)
+  if (missingLabels.length) return `缺少${missingLabels.join('、')}数据`
+  const overflow: string[] = []
+  if (totals.kcal + Number(raw.kcal) > Number(tag.maxKcal ?? 800)) overflow.push('总热量')
+  const maxCost = Math.min(hasNumber(tag.maxCost) ? Number(tag.maxCost) : Infinity, 30)
+  if (totals.price + Number(dish.unitCost || 0) > maxCost) overflow.push('总成本')
+  for (const field of totalNutrientFields) {
+    const max = tag[field.maxKey]
+    if (hasNumber(max) && totals[field.key] + Number(raw[field.key] || 0) > Number(max)) overflow.push(field.label)
+  }
+  return overflow.length ? `加入后将超过${overflow.join('、')}上限` : ''
+}
+const pickerBlockedReasons = computed<Record<number, string>>(() => {
+  const tag = pickerTargetTag.value
+  const reasons: Record<number, string> = {}
+  if (!tag) return reasons
+  const selected = new Set(pickerSelected.value.map(Number))
+  const totals = pickerTotal.value
+  for (const dish of availableDishes.value) {
+    const id = Number(dish.id)
+    if (selected.has(id)) continue
+    const reason = blockedReason(tag, dish, totals)
+    if (reason) reasons[id] = reason
+  }
+  return reasons
 })
 const pickerHint = computed(() => {
   const t = pickerTargetTag.value
   if (!t || !pickerSelected.value.length) return ''
-  const s = pickerTotal.value
-  const bad: string[] = []
-  if (t.minKcal != null && s.kcal < Number(t.minKcal)) bad.push('热量低于下限 ' + t.minKcal)
-  if (t.maxKcal != null && s.kcal > Number(t.maxKcal)) bad.push('热量超过上限 ' + t.maxKcal)
-  if (t.maxCost != null && s.price > Number(t.maxCost)) bad.push('成本超过上限 ' + t.maxCost)
-  return bad.length ? '超出约束：' + bad.join('；') : '满足该健康标签的热量与成本约束'
+  const bad = ruleIssues(t, pickerSelected.value)
+  return bad.length ? '不符合配餐规则：' + bad.join('；') : '满足该健康标签的热量、成本、总营养与禁忌规则'
 })
 const pickerOk = computed(() => {
   const t = pickerTargetTag.value
-  if (!t) return true
-  const s = pickerTotal.value
-  return !((t.minKcal != null && s.kcal < Number(t.minKcal)) || (t.maxKcal != null && s.kcal > Number(t.maxKcal)) || (t.maxCost != null && s.price > Number(t.maxCost)))
+  return !t || !pickerSelected.value.length || !ruleIssues(t, pickerSelected.value).length
 })
 
 function openDishPicker(r: any) {
+  pickerMode.value = 'edit'
   pickerTarget.value = r
   pickerSelected.value = [...editForm.dishIds].map(Number)
+  pickerInitial.value = [...pickerSelected.value]
+  pickerVisible.value = true
+}
+function openGeneratePicker() {
+  if (!tagId.value) { error.value = '请先选择目标健康标签'; return }
+  pickerMode.value = 'generate'
+  pickerTarget.value = null
+  pickerSelected.value = solved.value.map((d) => Number(d.id))
   pickerInitial.value = [...pickerSelected.value]
   pickerVisible.value = true
 }
@@ -293,11 +444,17 @@ function closePicker() {
   pickerVisible.value = false
 }
 function confirmPicker() {
-  if (!pickerSelected.value.length) {
-    formError.value = '请至少选择一个菜品'
-    return
+  if (!pickerSelected.value.length) { formError.value = '请至少选择一个菜品'; return }
+  if (!pickerOk.value) { formError.value = pickerHint.value || '配餐不符合目标健康标签限制'; return }
+  formError.value = ''
+  const picked = availableDishes.value.filter((d) => pickerSelected.value.includes(d.id)).map((d) => d.id)
+  if (pickerMode.value === 'generate') {
+    error.value = ''
+    solved.value = picked.map((id) => dishes.value.find((d) => Number(d.id) === Number(id))).filter(Boolean)
+    message.value = `已自选 ${picked.length} 道菜品，请点击“生成食谱”提交配餐规则校验；不会自动确认或发布。`
+  } else {
+    editForm.dishIds = picked
   }
-  editForm.dishIds = availableDishes.value.filter((d) => pickerSelected.value.includes(d.id)).map((d) => d.id)
   pickerVisible.value = false
 }
 
@@ -414,6 +571,14 @@ async function solve() {
   }
 }
 
+// [AI-FEATURE-BEGIN]
+function onAiRecipesGenerated() {
+  error.value = ''
+  message.value = ''
+  load()
+}
+// [AI-FEATURE-END]
+
 async function generate() {
   error.value = ''; message.value = ''
   if (!tagId.value) { error.value = '请选择目标健康标签'; return }
@@ -421,6 +586,12 @@ async function generate() {
   if (!solved.value.length) {
     await solve()
     if (!solved.value.length) return
+  }
+  const currentTag = tags.value.find((t) => Number(t.id) === Number(tagId.value))
+  const issues = ruleIssues(currentTag, solved.value.map((d) => Number(d.id)))
+  if (issues.length) {
+    error.value = '配餐不符合规则，请调整菜品：' + issues.join('；')
+    return
   }
   try {
     await request.post('/api/recipe/generate', {
@@ -506,10 +677,16 @@ onMounted(async () => {
   await loadDict()
   await load()
 })
+watch(tagId, () => {
+  solved.value = []
+  error.value = ''
+  message.value = ''
+})
 </script>
 
 <style scoped>
 .toolbar-card { background: #f7fafd; border: 1px solid #e3e8ee; border-radius: 4px; padding: 10px 12px; margin-bottom: 12px; }
+.generate-tip { margin: 6px 0 2px; color: #647789; font-size: 12px; line-height: 1.6; }
 .field { display: flex; flex-direction: column; font-size: 12px; color: #555; gap: 4px; }
 .field input, .field select { padding: 6px 8px; border: 1px solid #ccd4dd; border-radius: 4px; font-size: 13px; }
 .multi { width: 220px; height: 84px; }
@@ -536,6 +713,9 @@ onMounted(async () => {
 .dish-list { overflow-y: auto; border: 1px solid #e3e8ee; border-radius: 6px; flex: 1; min-height: 120px; }
 .dish-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #eef1f5; cursor: pointer; font-size: 13px; }
 .dish-item:hover { background: #f7fafd; }
+.dish-item.blocked { background: #fafafa; color: #999; cursor: not-allowed; }
+.dish-item.blocked .dish-name, .dish-item.blocked .dish-meta { color: #999; }
+.dish-blocked { color: #c0392b; font-size: 12px; font-weight: 600; }
 .dish-name { min-width: 130px; font-weight: 600; color: #222; }
 .dish-meta { color: #666; font-size: 12px; }
 .picker-rule { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 10px; font-size: 12px; color: #555; }
@@ -543,5 +723,11 @@ onMounted(async () => {
 .picker-hint.ok { background: #e8f6ee; color: #1e8449; }
 .picker-hint.bad { background: #fbe9e7; color: #c0392b; }
 .picker-summary { background: #f7fafd; border: 1px solid #e3e8ee; border-radius: 6px; padding: 10px 12px; margin-top: 10px; display: flex; flex-wrap: wrap; gap: 20px; font-size: 13px; color: #333; }
+.picker-nutrients { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.nutrient-chip { padding: 2px 8px; border-radius: 10px; font-size: 12px; background: #eef2f6; color: #555; }
+.nutrient-chip.ok { background: #e8f6ee; color: #1e8449; }
+.nutrient-chip.low, .nutrient-chip.missing { background: #fdf2e3; color: #b9770e; }
+.nutrient-chip.high { background: #fbe9e7; color: #c0392b; }
 .modal-foot { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; }
+button:disabled { opacity: .5; cursor: not-allowed; }
 </style>

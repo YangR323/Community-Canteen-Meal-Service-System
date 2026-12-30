@@ -82,7 +82,17 @@ public class BaseImportService {
             new Col("forbiddenIngredients", "禁忌食材", false, "肥肉,内脏", "禁忌", "忌口食材"),
             new Col("maxCost", "成本上限", false, "25", "成本限制", "最高成本"),
             new Col("needNutritionistConfirm", "需营养师确认", false, "否", "需要营养师确认", "营养师确认"),
-            new Col("remark", "备注", false, "说明")
+            new Col("remark", "备注", false, "说明"),
+            new Col("minProtein", "蛋白质下限", false, "20", "总蛋白质下限", "蛋白质下限(g)"),
+            new Col("maxProtein", "蛋白质上限", false, "40", "总蛋白质上限", "蛋白质上限(g)"),
+            new Col("minFat", "脂肪下限", false, "10", "总脂肪下限", "脂肪下限(g)"),
+            new Col("maxFat", "脂肪上限", false, "25", "总脂肪上限", "脂肪上限(g)"),
+            new Col("minCarb", "碳水下限", false, "40", "总碳水下限", "碳水下限(g)"),
+            new Col("maxCarb", "碳水上限", false, "90", "总碳水上限", "碳水上限(g)"),
+            new Col("minSodium", "钠下限", false, "200", "总钠下限", "钠下限(mg)"),
+            new Col("maxSodium", "钠上限", false, "800", "总钠上限", "钠上限(mg)"),
+            new Col("minFiber", "膳食纤维下限", false, "6", "总膳食纤维下限", "纤维下限(g)"),
+            new Col("maxFiber", "膳食纤维上限", false, "20", "总膳食纤维上限", "纤维上限(g)")
     );
 
     private static final List<Col> DISH_COLS = List.of(
@@ -108,7 +118,7 @@ public class BaseImportService {
     private static final Map<String, String> LABELS = Map.of(RESIDENT, "居民", TAG, "健康标签", DISH, "菜品", NUTRITION, "营养成分");
     private static final Map<String, String> TEXT_HINTS = Map.of(
             RESIDENT, "每行一条：姓名，手机号，所属社区，健康标签ID；如 张三，13800000001，幸福社区，1,2（一行多条时按“姓名，手机号，社区，标签”循环识别）",
-            TAG, "每行一条：标签编码，标签名称，最低热量，最高热量，禁忌食材；如 HYPERTENSION，高血压，1600，2000，肥肉",
+            TAG, "每行一条：标签编码，标签名称，最低热量，最高热量，禁忌食材，成本上限，需营养师确认，备注，以及可选的蛋白质/脂肪/碳水/钠/膳食纤维各自总上下限；限制留空表示不限",
             DISH, "每行一条：菜品名称，分类，食材，忌口标签，单份成本，限量；如 清蒸鲈鱼，荤菜，鲈鱼,姜，海鲜，12，100",
             NUTRITION, "每行一条：菜品ID，热量，蛋白质，脂肪，碳水，钠，膳食纤维；如 1，180，22，7.5，2，180，0.5（已有营养的菜品会被覆盖更新）"
     );
@@ -499,6 +509,16 @@ public class BaseImportService {
                     t.setMaxCost(parseOptionalDecimal(m.get("maxCost")));
                     t.setNeedNutritionistConfirm(parseBool(m.getOrDefault("needNutritionistConfirm", "")) ? 1 : 0);
                     t.setRemark(m.getOrDefault("remark", ""));
+                    t.setMinProtein(parseOptionalDecimal(m.get("minProtein")));
+                    t.setMaxProtein(parseOptionalDecimal(m.get("maxProtein")));
+                    t.setMinFat(parseOptionalDecimal(m.get("minFat")));
+                    t.setMaxFat(parseOptionalDecimal(m.get("maxFat")));
+                    t.setMinCarb(parseOptionalDecimal(m.get("minCarb")));
+                    t.setMaxCarb(parseOptionalDecimal(m.get("maxCarb")));
+                    t.setMinSodium(parseOptionalDecimal(m.get("minSodium")));
+                    t.setMaxSodium(parseOptionalDecimal(m.get("maxSodium")));
+                    t.setMinFiber(parseOptionalDecimal(m.get("minFiber")));
+                    t.setMaxFiber(parseOptionalDecimal(m.get("maxFiber")));
                     t.setStatus(1);
                     dataService.saveTag(t);
                 }
@@ -591,6 +611,10 @@ public class BaseImportService {
                     if (cost != null && cost.signum() < 0) {
                         return "成本上限不能为负数";
                     }
+                    String nutrientError = validateTagNutrients(m);
+                    if (nutrientError != null) {
+                        return nutrientError;
+                    }
                     String need = m.getOrDefault("needNutritionistConfirm", "");
                     if (!need.isBlank() && !isBoolText(need)) {
                         return "需营养师确认只能填 是/否/1/0";
@@ -661,6 +685,25 @@ public class BaseImportService {
         } catch (Exception e) {
             return "数据格式有误：" + e.getMessage();
         }
+    }
+
+    private String validateTagNutrients(Map<String, String> m) {
+        String[][] rules = {
+                {"minProtein", "maxProtein", "蛋白质"}, {"minFat", "maxFat", "脂肪"},
+                {"minCarb", "maxCarb", "碳水化合物"}, {"minSodium", "maxSodium", "钠"},
+                {"minFiber", "maxFiber", "膳食纤维"}
+        };
+        for (String[] rule : rules) {
+            BigDecimal min = parseOptionalDecimal(m.get(rule[0]));
+            BigDecimal max = parseOptionalDecimal(m.get(rule[1]));
+            if (min != null && min.signum() < 0 || max != null && max.signum() < 0) {
+                return rule[2] + "限制不能为负数";
+            }
+            if (min != null && max != null && min.compareTo(max) > 0) {
+                return rule[2] + "下限不能大于上限";
+            }
+        }
+        return null;
     }
 
     // ---------------- 工具 ----------------

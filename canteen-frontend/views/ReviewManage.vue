@@ -71,6 +71,10 @@
     <p v-if="error" class="error-banner">{{ error }}</p>
     <p v-if="message" class="success-banner">{{ message }}</p>
 
+    <!-- [AI-FEATURE-BEGIN] 只读的AI评价文本辅助分析，不改评价/差评状态，不自动回访。 -->
+    <AiReviewAssist v-if="aiEnabled" :reviews="rows" />
+    <!-- [AI-FEATURE-END] -->
+
     <section class="card list-card">
       <div class="list-head">
         <div><h4>评价列表</h4><p>共 {{ total }} 条符合条件的评价<span v-if="hasFilter">（已应用筛选）</span></p></div>
@@ -211,8 +215,15 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import request from '../src/api/request'
 import RatingStars from '../src/components/RatingStars.vue'
+// [AI-FEATURE-BEGIN]
+import { auth } from '../src/auth'
+import AiReviewAssist from '../src/components/AiReviewAssist.vue'
+// [AI-FEATURE-END]
 
 const route = useRoute()
+// [AI-FEATURE-BEGIN]
+const aiEnabled = computed(() => auth.user?.aiEnabled === true)
+// [AI-FEATURE-END]
 
 const options = ref<any>({
   tags: [],

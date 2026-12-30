@@ -400,6 +400,10 @@
         <p v-else-if="canSimulate && !loadingSim" class="empty-box small">点击“开始评估”查看份数、备餐能力、利用率与菜品负载预警。</p>
       </section>
 
+      <!-- [AI-FEATURE-BEGIN] 独立只读的AI需求预测，不随历史统计筛选变化，不自动写业务数据。 -->
+      <AiForecastPanel v-if="aiEnabled" />
+      <!-- [AI-FEATURE-END] -->
+
       <footer class="stats-note">
         <p>统计口径：有效订单 = 排除已取消的全部订单；订单完成率 = 已完成订单 ÷ 有效订单；取消率 = 已取消订单 ÷ 全部订单。</p>
         <p>金额口径：销售额取订单售价；估算食材成本按当前食谱成本 × 订单份数估算；毛利 = 销售额 − 估算食材成本。特殊人群餐按居民档案标识统计。</p>
@@ -412,7 +416,10 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import request from '../src/api/request'
-import { can } from '../src/auth'
+// [AI-FEATURE-BEGIN]
+import { auth, can } from '../src/auth'
+import AiForecastPanel from '../src/components/AiForecastPanel.vue'
+// [AI-FEATURE-END]
 import RatingStars from '../src/components/RatingStars.vue'
 
 const router = useRouter()
@@ -447,6 +454,9 @@ const sim = ref<any>(null)
 const appliedParams = ref<any>(null)
 const canSimulate = can('stats:simulate')
 const canExport = can('stats:export')
+// [AI-FEATURE-BEGIN]
+const aiEnabled = computed(() => auth.user?.aiEnabled === true)
+// [AI-FEATURE-END]
 
 const overview = computed(() => dash.value?.overview || {})
 const base = computed(() => dash.value?.baseData || {})

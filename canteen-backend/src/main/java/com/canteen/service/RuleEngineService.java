@@ -21,9 +21,10 @@ import java.util.Set;
 /**
  * 营养配餐规则引擎：
  * 1. 单份热量须落入适用标签区间；未指定标签时按默认区间 350-800 kcal；
- * 2. 忌口/禁忌成分按逗号、顿号拆分后与菜品名称、原料、冲突标签做包含匹配；
- * 3. 成本同时受标签预算、居民单餐预算与 30 元硬上限约束；
- * 4. 需营养师确认的标签（特殊人群）必须由营养师确认，且发布时仍保持确认状态。
+ * 2. 菜谱总蛋白质、脂肪、碳水、钠、膳食纤维须满足健康标签配置的上下限（留空不限）；
+ * 3. 忌口/禁忌成分按逗号、顿号拆分后与菜品名称、原料、冲突标签做包含匹配；
+ * 4. 成本同时受标签预算、居民单餐预算与 30 元硬上限约束；
+ * 5. 需营养师确认的标签（特殊人群）必须由营养师确认，且发布时仍保持确认状态。
  */
 @Service
 @RequiredArgsConstructor
@@ -66,12 +67,12 @@ public class RuleEngineService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    /** 单份营养校验：热量 + 禁忌食材 + 成本（不匹配患者个人忌口，因食谱面向整个标签人群）。 */
+    /** 单份营养校验：热量、总营养限制 + 禁忌食材 + 成本（不匹配患者个人忌口，因食谱面向整个标签人群）。 */
     public String check(HealthTag tag, List<Dish> dishes) {
         return check(null, tag, dishes, false, null);
     }
 
-    /** 单份营养校验：热量 + 禁忌食材 + 成本 + 居民个人忌口。 */
+    /** 单份营养校验：热量、总营养限制 + 禁忌食材 + 成本 + 居民个人忌口。 */
     public String check(Resident resident, HealthTag tag, List<Dish> dishes) {
         return check(resident, tag, dishes, true, null);
     }
@@ -85,12 +86,27 @@ public class RuleEngineService {
         }
         Map<Long, Nutrition> nutrition = preloaded != null ? index(preloaded) : nutritionMap();
         BigDecimal kcal = BigDecimal.ZERO;
+        BigDecimal protein = BigDecimal.ZERO;
+        BigDecimal fat = BigDecimal.ZERO;
+        BigDecimal carb = BigDecimal.ZERO;
+        BigDecimal sodium = BigDecimal.ZERO;
+        BigDecimal fiber = BigDecimal.ZERO;
+        boolean hasProtein = true;
+        boolean hasFat = true;
+        boolean hasCarb = true;
+        boolean hasSodium = true;
+        boolean hasFiber = true;
         for (Dish d : dishes) {
             Nutrition n = nutrition.get(d.getId());
             if (n == null || n.getKcal() == null) {
                 return "菜品缺少营养成分：" + (d.getDishName() == null ? d.getId() : d.getDishName());
             }
             kcal = kcal.add(n.getKcal());
+            if (n.getProtein() == null) hasProtein = false; else protein = protein.add(n.getProtein());
+            if (n.getFat() == null) hasFat = false; else fat = fat.add(n.getFat());
+            if (n.getCarb() == null) hasCarb = false; else carb = carb.add(n.getCarb());
+            if (n.getSodium() == null) hasSodium = false; else sodium = sodium.add(n.getSodium());
+            if (n.getFiber() == null) hasFiber = false; else fiber = fiber.add(n.getFiber());
         }
         BigDecimal cost = totalCost(dishes);
         BigDecimal minKcal = tag != null && tag.getMinKcal() != null ? tag.getMinKcal() : DEFAULT_MIN_KCAL;
@@ -102,6 +118,12 @@ public class RuleEngineService {
             return "热量超过上限：" + kcal + " > " + maxKcal;
         }
         if (tag != null) {
+            String nutrientError = checkNutrientLimit("总蛋白质", "g", protein, tag.getMinProtein(), tag.getMaxProtein(), hasProtein);
+            if (nutrientError == null) nutrientError = checkNutrientLimit("总脂肪", "g", fat, tag.getMinFat(), tag.getMaxFat(), hasFat);
+            if (nutrientError == null) nutrientError = checkNutrientLimit("总碳水化合物", "g", carb, tag.getMinCarb(), tag.getMaxCarb(), hasCarb);
+            if (nutrientError == null) nutrientError = checkNutrientLimit("总钠", "mg", sodium, tag.getMinSodium(), tag.getMaxSodium(), hasSodium);
+            if (nutrientError == null) nutrientError = checkNutrientLimit("总膳食纤维", "g", fiber, tag.getMinFiber(), tag.getMaxFiber(), hasFiber);
+            if (nutrientError != null) return nutrientError;
             if (tag.getMaxCost() != null && cost.compareTo(tag.getMaxCost()) > 0) {
                 return "成本超过标签预算：" + cost + " > " + tag.getMaxCost();
             }
@@ -125,6 +147,24 @@ public class RuleEngineService {
             return "总成本超过单餐上限30元";
         }
         return "OK";
+    }
+
+    /** 只校验健康标签中已配置的总营养方向；上下限都为 NULL 时不限制，也不要求该营养字段存在。 */
+    private String checkNutrientLimit(String label, String unit, BigDecimal total,
+                                      BigDecimal min, BigDecimal max, boolean complete) {
+        if (min == null && max == null) {
+            return null;
+        }
+        if (!complete) {
+            return "所选菜品缺少" + label + "数据，无法校验" + label + "限制";
+        }
+        if (min != null && total.compareTo(min) < 0) {
+            return label + "低于最低约束：" + total.toPlainString() + unit + " < " + min.toPlainString() + unit;
+        }
+        if (max != null && total.compareTo(max) > 0) {
+            return label + "超过上限：" + total.toPlainString() + unit + " > " + max.toPlainString() + unit;
+        }
+        return null;
     }
 
     /** 下单校验：同时应用标签约束与居民个人忌口/预算。 */

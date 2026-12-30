@@ -1,0 +1,87 @@
+{
+  "generatedAt": "2026-12-30T15:24:44",
+  "source": "local MySQL canteen_diet (SELECT only)",
+  "tableCounts": {
+    "resident": 9,
+    "health_tag": 7,
+    "dish": 32,
+    "nutrition": 32,
+    "recipe": 18,
+    "canteen_order": 14,
+    "audit_log": 1741,
+    "canteen_user": 8,
+    "account_apply": 1,
+    "meal_review": 4,
+    "meal_review_followup": 3
+  },
+  "orders": {
+    "total": 14,
+    "maxDate": "2026-12-22",
+    "minDate": "2026-03-16",
+    "byStatus": {
+      "CANCELED": 5,
+      "COMPLETED": 9
+    },
+    "byMeal": {
+      "LUNCH": {
+        "orders": 14,
+        "portions": 14
+      }
+    },
+    "byPopulation": [
+      {
+        "specialPopulation": 0,
+        "orders": 8,
+        "portions": 8
+      },
+      {
+        "specialPopulation": 1,
+        "orders": 6,
+        "portions": 6
+      }
+    ]
+  },
+  "reviews": {
+    "byScore": [
+      {
+        "score": 2,
+        "count": 2,
+        "withText": 1
+      },
+      {
+        "score": 4,
+        "count": 2,
+        "withText": 1
+      }
+    ],
+    "negative": {
+      "total": 2,
+      "pending": 0
+    },
+    "withTextCount": 2,
+    "anonymizedTexts": [
+      {
+        "id": 6,
+        "overallScore": 4,
+        "text": "本次高血压低盐午餐整体搭配符合控盐需求，菜品清淡但不寡淡，味道不错，营养搭配也比较均衡。配送服务及时、包装整洁。不过荤菜分量略偏少，对于午餐来说饱腹感稍显不足；另外送达时部分菜品温度不够热，建议加强保温措施。若能适当增加低盐菜品的分量并提升到餐温度，体验会更好。",
+        "tagCodes": "TASTE_GOOD"
+      },
+      {
+        "id": 7,
+        "overallScore": 2,
+        "text": "本次午餐分量很足，主食和菜量都够吃，口味整体中规中矩。但主要问题出在配送和温度：送餐明显偏慢，到手时菜品已经不够热，部分菜偏凉，影响口感和用餐体验。希望食堂优化配送时效和路线，并加强保温措施（如密封保温箱/加厚餐盒），确保按时、趁热送达。若能改善配送与温控，整体满意度会明显提升。",
+        "tagCodes": "PORTION_GOOD,SLOW_DELIVERY,NOT_HOT"
+      }
+    ]
+  },
+  "catalogCounts": {
+    "enabledHealthTags": 5,
+    "enabledDishes": 32,
+    "nutrients": 32
+  },
+  "dataSufficiency": {
+    "ordersUsableForTimeSeries": false,
+    "textReviewsUsableForTraining": false,
+    "note": "真实数据不足时仅使用固定随机种子合成演示数据，并在界面与报告中明确标注。"
+  }
+}

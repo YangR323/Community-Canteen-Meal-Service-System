@@ -37,6 +37,7 @@
             </tr>
             <tr v-if="editingKey === keyOf('resident', r.id)">
               <td colspan="11" class="edit-cell">
+                <p class="limit-hint">菜谱总营养限制按整份菜谱合计校验，与热量范围、禁忌食材、成本上限共同生效；上下限留空表示不限。</p>
                 <div class="form-grid">
                   <label>姓名<input v-model="form.name" placeholder="姓名" /></label>
                   <label>手机号<input v-model="form.phone" placeholder="11位手机号" /></label>
@@ -90,13 +91,13 @@
     <template v-if="tab === 'tag'">
       <table>
         <thead>
-          <tr><th>ID</th><th>标签编码</th><th>标签名称</th><th>热量范围(kcal)</th><th>禁忌食材</th><th>成本上限</th><th>需营养师确认</th><th>状态</th><th>备注</th><th>操作</th></tr>
+          <tr><th>ID</th><th>标签编码</th><th>标签名称</th><th>热量范围(kcal)</th><th>菜谱总营养限制</th><th>禁忌食材</th><th>成本上限</th><th>需营养师确认</th><th>状态</th><th>备注</th><th>操作</th></tr>
         </thead>
         <tbody>
           <template v-for="r in tags" :key="r.id">
             <tr>
               <td>{{ r.id }}</td><td>{{ r.tagCode }}</td><td>{{ r.tagName }}</td>
-              <td>{{ r.minKcal }} ~ {{ r.maxKcal }}</td><td>{{ r.forbiddenIngredients }}</td><td>{{ r.maxCost }}</td>
+              <td>{{ r.minKcal }} ~ {{ r.maxKcal }}</td><td class="limit-summary">{{ nutrientLimitSummary(r) }}</td><td>{{ r.forbiddenIngredients }}</td><td>{{ r.maxCost }}</td>
               <td>{{ r.needNutritionistConfirm ? '是' : '否' }}</td>
               <td>{{ r.status ? '启用' : '停用' }}</td><td>{{ r.remark }}</td>
               <td>
@@ -105,12 +106,16 @@
               </td>
             </tr>
             <tr v-if="editingKey === keyOf('tag', r.id)">
-              <td colspan="10" class="edit-cell">
+              <td colspan="11" class="edit-cell">
                 <div class="form-grid">
                   <label>标签编码<input v-model="form.tagCode" placeholder="如 HYPERTENSION" /></label>
                   <label>标签名称<input v-model="form.tagName" placeholder="标签名称" /></label>
                   <label>最低热量<input v-model="form.minKcal" type="number" min="0" /></label>
                   <label>最高热量<input v-model="form.maxKcal" type="number" min="0" /></label>
+                  <template v-for="g in nutrientFields" :key="g.label">
+                    <label>{{ g.label }}下限({{ g.unit }})<input v-model="form[g.minKey]" type="number" min="0" step="0.01" placeholder="留空不限" /></label>
+                    <label>{{ g.label }}上限({{ g.unit }})<input v-model="form[g.maxKey]" type="number" min="0" step="0.01" placeholder="留空不限" /></label>
+                  </template>
                   <label>禁忌食材<input v-model="form.forbiddenIngredients" placeholder="逗号分隔" /></label>
                   <label>成本上限<input v-model="form.maxCost" type="number" min="0" step="0.01" /></label>
                   <label class="check"><input v-model="form.needNutritionistConfirm" type="checkbox" />需营养师确认</label>
@@ -127,16 +132,21 @@
               </td>
             </tr>
           </template>
-          <tr v-if="!tags.length"><td colspan="10" class="empty">暂无健康标签</td></tr>
+          <tr v-if="!tags.length"><td colspan="11" class="empty">暂无健康标签</td></tr>
         </tbody>
       </table>
       <div v-if="editingKey === keyOf('tag', null)" class="edit-cell create-block">
         <div class="sub-title">新增健康标签</div>
+        <p class="limit-hint">菜谱总营养限制按整份菜谱合计校验，与热量范围、禁忌食材、成本上限共同生效；上下限留空表示不限。</p>
         <div class="form-grid">
           <label>标签编码<input v-model="form.tagCode" placeholder="如 HYPERTENSION" /></label>
           <label>标签名称<input v-model="form.tagName" placeholder="标签名称" /></label>
           <label>最低热量<input v-model="form.minKcal" type="number" min="0" /></label>
           <label>最高热量<input v-model="form.maxKcal" type="number" min="0" /></label>
+          <template v-for="g in nutrientFields" :key="g.label">
+            <label>{{ g.label }}下限({{ g.unit }})<input v-model="form[g.minKey]" type="number" min="0" step="0.01" placeholder="留空不限" /></label>
+            <label>{{ g.label }}上限({{ g.unit }})<input v-model="form[g.maxKey]" type="number" min="0" step="0.01" placeholder="留空不限" /></label>
+          </template>
           <label>禁忌食材<input v-model="form.forbiddenIngredients" placeholder="逗号分隔" /></label>
           <label>成本上限<input v-model="form.maxCost" type="number" min="0" step="0.01" /></label>
           <label class="check"><input v-model="form.needNutritionistConfirm" type="checkbox" />需营养师确认</label>
@@ -168,7 +178,6 @@
               <td>
                 <button class="plain" @click="startEdit(r)">编辑</button>
                 <button class="plain" @click="removeDish(r)">删除</button>
-                <button class="plain" @click="startNutrition(r.id)">{{ nutritionKey(r.id) ? '取消营养' : '营养成分' }}</button>
               </td>
             </tr>
             <tr v-if="editingKey === keyOf('dish', r.id)">
@@ -186,24 +195,6 @@
                 </div>
                 <div class="row">
                   <button @click="saveDish">保存</button>
-                  <button class="plain" @click="cancelEdit">取消</button>
-                </div>
-                <p v-if="formError" class="error">{{ formError }}</p>
-              </td>
-            </tr>
-            <tr v-if="editingKey === nutritionKey(r.id)">
-              <td colspan="9" class="edit-cell">
-                <div class="sub-title">菜品「{{ r.dishName }}」的营养成分（每份）</div>
-                <div class="form-grid">
-                  <label>热量(kcal)<input v-model="form.kcal" type="number" min="0" /></label>
-                  <label>蛋白质(g)<input v-model="form.protein" type="number" min="0" /></label>
-                  <label>脂肪(g)<input v-model="form.fat" type="number" min="0" /></label>
-                  <label>碳水(g)<input v-model="form.carb" type="number" min="0" /></label>
-                  <label>钠(mg)<input v-model="form.sodium" type="number" min="0" /></label>
-                  <label>膳食纤维(g)<input v-model="form.fiber" type="number" min="0" /></label>
-                </div>
-                <div class="row">
-                  <button @click="saveNutrition(r.id)">保存营养成分</button>
                   <button class="plain" @click="cancelEdit">取消</button>
                 </div>
                 <p v-if="formError" class="error">{{ formError }}</p>
@@ -287,6 +278,13 @@ const tabs = [
   { key: 'nutrition', label: '营养成分' }
 ]
 const tab = ref<'resident' | 'tag' | 'dish' | 'nutrition'>('resident')
+const nutrientFields = [
+  { label: '蛋白质', unit: 'g', minKey: 'minProtein', maxKey: 'maxProtein' },
+  { label: '脂肪', unit: 'g', minKey: 'minFat', maxKey: 'maxFat' },
+  { label: '碳水化合物', unit: 'g', minKey: 'minCarb', maxKey: 'maxCarb' },
+  { label: '钠', unit: 'mg', minKey: 'minSodium', maxKey: 'maxSodium' },
+  { label: '膳食纤维', unit: 'g', minKey: 'minFiber', maxKey: 'maxFiber' }
+]
 const keyword = ref('')
 const statusFilter = ref('')
 const error = ref('')
@@ -319,10 +317,6 @@ const filteredNutrition = computed(() => {
 function keyOf(kind: string, id: any) {
   return `${kind}:${id ?? 'new'}`
 }
-function nutritionKey(dishId: number) {
-  const n = nutrition.value.find((x) => x.dishId === dishId)
-  return keyOf('nutrition', n ? n.id : `dish${dishId}`)
-}
 function dishName(id: number) {
   return dishes.value.find((d) => d.id === id)?.dishName || ''
 }
@@ -331,6 +325,18 @@ function statusValue(): number | undefined {
   if (s === '启用') return 1
   if (s === '停用') return 0
   return undefined
+}
+
+function nutrientLimitSummary(row: any) {
+  const parts: string[] = []
+  for (const g of nutrientFields) {
+    const lo = row[g.minKey] === null || row[g.minKey] === undefined ? null : Number(row[g.minKey])
+    const hi = row[g.maxKey] === null || row[g.maxKey] === undefined ? null : Number(row[g.maxKey])
+    if (lo !== null && hi !== null) parts.push(`${g.label} ${lo}~${hi}${g.unit}`)
+    else if (lo !== null) parts.push(`${g.label} ≥${lo}${g.unit}`)
+    else if (hi !== null) parts.push(`${g.label} ≤${hi}${g.unit}`)
+  }
+  return parts.length ? parts.join('；') : '未额外限制'
 }
 
 async function load() {
@@ -384,7 +390,8 @@ function startCreate() {
   if (tab.value === 'resident') {
     Object.assign(form, { id: null, name: '', phone: '', orgName: '', healthTagIds: '', tabooFoods: '', tastePref: '', dailyBudget: 30, specialPopulation: false, status: 1 })
   } else if (tab.value === 'tag') {
-    Object.assign(form, { id: null, tagCode: '', tagName: '', minKcal: '', maxKcal: '', forbiddenIngredients: '', maxCost: '', needNutritionistConfirm: false, status: 1, remark: '' })
+    const nutrientBlank = Object.fromEntries(nutrientFields.flatMap((g) => [[g.minKey, ''], [g.maxKey, '']]))
+    Object.assign(form, { id: null, tagCode: '', tagName: '', minKcal: '', maxKcal: '', forbiddenIngredients: '', maxCost: '', needNutritionistConfirm: false, status: 1, remark: '', ...nutrientBlank })
   } else if (tab.value === 'dish') {
     Object.assign(form, { id: null, dishName: '', category: '', ingredients: '', tabooTags: '', unitCost: '', capacityLimit: '', status: 1 })
   }
@@ -401,7 +408,13 @@ function startEdit(row: any) {
   for (const k of Object.keys(form)) delete form[k]
   Object.assign(form, row)
   if (tab.value === 'resident') form.specialPopulation = !!row.specialPopulation
-  if (tab.value === 'tag') form.needNutritionistConfirm = !!row.needNutritionistConfirm
+  if (tab.value === 'tag') {
+    form.needNutritionistConfirm = !!row.needNutritionistConfirm
+    for (const g of nutrientFields) {
+      form[g.minKey] = row[g.minKey] ?? ''
+      form[g.maxKey] = row[g.maxKey] ?? ''
+    }
+  }
   editingKey.value = keyOf(tab.value, row.id)
 }
 
@@ -482,6 +495,18 @@ async function saveTag() {
     formError.value = '最低热量不能大于最高热量'
     return
   }
+  for (const g of nutrientFields) {
+    const lo = numOrNull(form[g.minKey])
+    const hi = numOrNull(form[g.maxKey])
+    if ((lo !== null && lo < 0) || (hi !== null && hi < 0) || (lo !== null && !Number.isFinite(lo)) || (hi !== null && !Number.isFinite(hi))) {
+      formError.value = `${g.label}的总营养上下限不能为负数`
+      return
+    }
+    if (lo !== null && hi !== null && lo > hi) {
+      formError.value = `${g.label}总营养下限不能大于上限`
+      return
+    }
+  }
   try {
     const payload: any = {
       id: form.id, tagCode: String(form.tagCode).trim(), tagName: String(form.tagName).trim(),
@@ -489,7 +514,8 @@ async function saveTag() {
       maxKcal: form.maxKcal === '' || form.maxKcal === null ? null : Number(form.maxKcal),
       forbiddenIngredients: form.forbiddenIngredients || '',
       maxCost: form.maxCost === '' || form.maxCost === null ? null : Number(form.maxCost),
-      needNutritionistConfirm: form.needNutritionistConfirm ? 1 : 0, status: Number(form.status), remark: form.remark || ''
+      needNutritionistConfirm: form.needNutritionistConfirm ? 1 : 0, status: Number(form.status), remark: form.remark || '',
+      ...Object.fromEntries(nutrientFields.flatMap((g) => [[g.minKey, numOrNull(form[g.minKey])], [g.maxKey, numOrNull(form[g.maxKey])]]))
     }
     await request.post('/api/base/tags', payload)
     editingKey.value = ''
@@ -608,6 +634,8 @@ onMounted(load)
 .tab.active { background: #1f4e79; color: #fff; }
 .message { color: #1e8449; font-size: 13px; }
 .empty { text-align: center; color: #999; padding: 20px; }
+.limit-summary { min-width: 185px; max-width: 270px; white-space: normal; line-height: 1.55; }
+.limit-hint { margin: 0 0 8px; color: #526173; font-size: 12px; }
 .edit-cell { background: #f7fafd; padding: 12px 16px; }
 .form-grid { display: flex; flex-wrap: wrap; gap: 12px 18px; margin-bottom: 10px; }
 .form-grid label { display: flex; flex-direction: column; font-size: 12px; color: #555; gap: 4px; }
